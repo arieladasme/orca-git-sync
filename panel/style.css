@@ -1,0 +1,797 @@
+/* Operate-mode sidebar: densidad cómoda, lista plana sin card-itus, escala base 4px, tokens nativos --orca-*. */
+:root {
+  --bg: var(--orca-background, #ffffff);
+  --fg: var(--orca-foreground, #1f2328);
+  --muted: var(--orca-muted-foreground, #656d76);
+  --surface: var(--orca-card, #f6f8fa);
+  --hover: var(--orca-accent, rgba(128, 128, 128, 0.11));
+  --line: var(--orca-border, rgba(128, 128, 128, 0.2));
+  --ring: var(--orca-ring, #0969da);
+  --primary: var(--orca-primary, #1f883d);
+  --on-primary: var(--orca-primary-foreground, #ffffff);
+  --radius: 6px;
+
+  --stat-add: #1a7f37;
+  --stat-del: #cf222e;
+  --warn: #9a6700;
+  --warn-bg: rgba(154, 103, 0, 0.11);
+  --warn-line: rgba(154, 103, 0, 0.35);
+  --danger: #cf222e;
+  --danger-bg: rgba(207, 34, 46, 0.09);
+  --danger-line: rgba(207, 34, 46, 0.35);
+
+  --diff-bg: rgba(0, 0, 0, 0.025);
+  --diff-hunk-bg: rgba(9, 105, 218, 0.07);
+  --diff-hunk-fg: #0969da;
+  --diff-del-bg: rgba(255, 129, 130, 0.2);
+  --diff-del-gutter: rgba(255, 129, 130, 0.3);
+  --diff-del-emph: rgba(255, 129, 130, 0.52);
+  --diff-add-bg: rgba(74, 194, 107, 0.18);
+  --diff-add-gutter: rgba(74, 194, 107, 0.28);
+  --diff-add-emph: rgba(46, 160, 67, 0.44);
+}
+
+html.dark {
+  --stat-add: #3fb950;
+  --stat-del: #f85149;
+  --warn: #e3b341;
+  --warn-bg: rgba(227, 179, 65, 0.12);
+  --warn-line: rgba(227, 179, 65, 0.34);
+  --danger: #f85149;
+  --danger-bg: rgba(248, 81, 73, 0.12);
+  --danger-line: rgba(248, 81, 73, 0.35);
+
+  --diff-bg: rgba(0, 0, 0, 0.24);
+  --diff-hunk-bg: rgba(88, 166, 255, 0.1);
+  --diff-hunk-fg: #79c0ff;
+  --diff-del-bg: rgba(248, 81, 73, 0.17);
+  --diff-del-gutter: rgba(248, 81, 73, 0.27);
+  --diff-del-emph: rgba(248, 81, 73, 0.46);
+  --diff-add-bg: rgba(46, 160, 67, 0.17);
+  --diff-add-gutter: rgba(46, 160, 67, 0.27);
+  --diff-add-emph: rgba(46, 160, 67, 0.54);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12.5px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 3px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.68;
+  cursor: progress;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.85s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Cabecera pegada arriba, sin desperdicio de altura */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  flex: none;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+/* Zona del workspace activo: full-bleed sutil, sin tarjeta flotando */
+.active-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.active-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.repo-title {
+  font-weight: 600;
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 56%;
+}
+
+.branch-tag {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirty-note {
+  font-size: 11px;
+  color: var(--warn);
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Botón principal compacto */
+.btn-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: 12.5px;
+  transition: filter 120ms ease;
+}
+
+.btn-primary.accent {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.btn-primary.warning {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
+.btn-primary.neutral {
+  background: var(--hover);
+  border-color: var(--line);
+  color: var(--fg);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.btn-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+  transition: filter 120ms ease;
+}
+
+.btn-mini.accent {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.btn-mini.warning {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
+.btn-mini:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.sub-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-status.ok {
+  color: var(--stat-add);
+}
+
+/* Avisos con borde completo sutil (sin side-tab) */
+.callout {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.callout.danger {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+
+.callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.callout-title {
+  font-weight: 600;
+}
+
+/* Secciones con separación rítmica (más aire arriba que abajo) */
+.section {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line);
+}
+
+.section:last-child {
+  border-bottom: 0;
+}
+
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.section-toggle:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+
+.toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.count-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  flex: none;
+}
+
+/* Lista plana de commits */
+.commit-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.commit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  background: transparent;
+  text-align: left;
+}
+
+.commit-item:first-child {
+  border-top: 0;
+}
+
+.commit-item:hover {
+  background: var(--hover);
+}
+
+.commit-item.selected {
+  background: var(--hover);
+}
+
+.commit-subject {
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.commit-sub {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* Inspector del commit integrado sin cajas anidadas */
+.inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inspector-body {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.inspector-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Contadores minimalistas (+215 -43 sin pills ni fondos) */
+.diff-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.stat-add {
+  color: var(--stat-add);
+}
+
+.stat-del {
+  color: var(--stat-del);
+}
+
+.files-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.file-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 148px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+.file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 7px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
+  background: transparent;
+  text-align: left;
+  font-size: 11.5px;
+}
+
+.file-item:first-child {
+  border-top: 0;
+}
+
+.file-item:hover {
+  background: var(--hover);
+}
+
+.file-item.selected {
+  background: var(--hover);
+  font-weight: 600;
+}
+
+.file-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.file-status {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.file-status.A {
+  color: var(--stat-add);
+}
+
+.file-status.M,
+.file-status.R,
+.file-status.C {
+  color: var(--warn);
+}
+
+.file-status.D {
+  color: var(--stat-del);
+}
+
+.file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.file-stats {
+  flex: none;
+  display: inline-flex;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visor de diff estilo GitHub Desktop */
+.diff-box {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--diff-bg);
+}
+
+.diff-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.diff-filename {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-scroll {
+  max-height: 360px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Cascadia Code', monospace;
+  font-size: 11px;
+  line-height: 1.48;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-row {
+  display: grid;
+  grid-template-columns: 32px 32px 14px minmax(0, 1fr);
+  min-width: 100%;
+}
+
+.diff-scroll.nowrap .diff-row {
+  width: max-content;
+}
+
+.diff-num {
+  padding: 0 4px;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.72;
+  user-select: none;
+  font-size: 10px;
+}
+
+.diff-sign {
+  text-align: center;
+  user-select: none;
+  font-weight: 600;
+}
+
+.diff-code {
+  padding: 0 6px 0 2px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-scroll.nowrap .diff-code {
+  white-space: pre;
+  word-break: normal;
+}
+
+.diff-row.hunk {
+  background: var(--diff-hunk-bg);
+  color: var(--diff-hunk-fg);
+}
+
+.diff-row.hunk .diff-code,
+.diff-row.meta .diff-code {
+  grid-column: 1 / -1;
+  padding: 2px 8px;
+  font-size: 10.5px;
+}
+
+.diff-row.meta .diff-code {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.diff-row.del {
+  background: var(--diff-del-bg);
+}
+
+.diff-row.del .diff-num {
+  background: var(--diff-del-gutter);
+}
+
+.diff-row.del .diff-sign {
+  color: var(--stat-del);
+}
+
+.diff-row.add {
+  background: var(--diff-add-bg);
+}
+
+.diff-row.add .diff-num {
+  background: var(--diff-add-gutter);
+}
+
+.diff-row.add .diff-sign {
+  color: var(--stat-add);
+}
+
+.emph-del {
+  background: var(--diff-del-emph);
+  border-radius: 2px;
+}
+
+.emph-add {
+  background: var(--diff-add-emph);
+  border-radius: 2px;
+}
+
+.diff-empty {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.diff-truncated {
+  padding: 4px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* Filas planas multi-workspace (cero tarjetas individuales repetidas) */
+.repo-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.repo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 42%, transparent);
+  min-width: 0;
+}
+
+.repo-row:first-child {
+  border-top: 0;
+}
+
+.repo-row:hover {
+  background: var(--hover);
+}
+
+.repo-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.repo-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-sub {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-muted-tag {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex: none;
+}
+
+.empty {
+  padding: 16px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--line);
+}
+
+.empty strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--fg);
+  font-size: 12.5px;
+}

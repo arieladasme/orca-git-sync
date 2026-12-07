@@ -1,0 +1,517 @@
+// Worker principal de Orca Git Sync: controla barra de estado, polling liviano, eventos y acciones Git.
+import { basename } from 'node:path'
+import type { Disposable, OrcaWorkerApi } from 'orca/worker'
+import {
+  buildStatusBarView,
+  getCommitFileDiff,
+  inspectCommitDetail,
+  inspectGitRepo,
+  isLocalHost,
+  resolvePrimaryAction,
+  runGitAction,
+  sanitizeGitError
+} from './git'
+import { resolveLang, STRINGS, type Lang } from './i18n'
+import type {
+  RunnableGitAction,
+  SyncSnapshot,
+  WorkspaceSyncState
+} from './protocol'
+
+const STATUS_BAR_ID = 'git-sync-status'
+const STORAGE_LAST_FETCHED = 'lastFetchedByPath'
+const LOCAL_POLL_MS = 15_000
+const AGENT_DONE_DEBOUNCE_MS = 400
+
+type HostWorkspace = {
+  id: string
+  kind: 'worktree' | 'folder'
+  name: string
+  project?: string | null
+  projectId?: string | null
+  path: string
+  branch: string | null
+  hostId: string | null
+}
+
+let cleanupFn: (() => void) | null = null
+
+export default async function activate(orca: OrcaWorkerApi): Promise<void> {
+  const disposables: Disposable[] = []
+  const states = new Map<string, WorkspaceSyncState>()
+  const busyByWorkspace = new Map<string, RunnableGitAction>()
+  const lastErrorByWorkspace = new Map<string, string>()
+  const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  let activeWorkspaceId: string | null = null
+  let lastFetchedByPath: Record<string, number> = {}
+  let hostLocale: string | null = null
+  let languageSetting: 'auto' | 'en' | 'es' | 'ja' | 'zh' = 'auto'
+  let autoFetchTimer: ReturnType<typeof setInterval> | null = null
+  let localPollTimer: ReturnType<typeof setInterval> | null = null
+  let disposed = false
+
+  function currentLang(): Lang {
+    return resolveLang(languageSetting, hostLocale)
+  }
+
+  async function loadPersistedFetches(): Promise<void> {
+    try {
+      const stored = await orca.storage.get(STORAGE_LAST_FETCHED)
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        const clean: Record<string, number> = {}
+        for (const [key, val] of Object.entries(stored)) {
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            clean[key] = val
+          }
+        }
+        lastFetchedByPath = clean
+      }
+    } catch (err) {
+      orca.log(`No se pudo leer historial de fetch: ${sanitizeGitError(err)}`)
+    }
+  }
+
+  async function savePersistedFetches(): Promise<void> {
+    try {
+      await orca.storage.set(STORAGE_LAST_FETCHED, lastFetchedByPath)
+    } catch (err) {
+      orca.log(`No se pudo guardar historial de fetch: ${sanitizeGitError(err)}`)
+    }
+  }
+
+  function snapshot(): SyncSnapshot {
+    const list = Array.from(states.values()).sort((a, b) => {
+      if (a.workspaceId === activeWorkspaceId) return -1
+      if (b.workspaceId === activeWorkspaceId) return 1
+      const projectCmp = (a.project ?? a.name).localeCompare(b.project ?? b.name)
+      if (projectCmp !== 0) return projectCmp
+      return (a.branch ?? a.name).localeCompare(b.branch ?? b.name)
+    })
+    return {
+      activeWorkspaceId,
+      workspaces: list,
+      languageSetting,
+      updatedAt: Date.now()
+    }
+  }
+
+  async function updateStatusBar(): Promise<void> {
+    if (disposed || !orca.host.has('statusBar.update')) return
+    const activeState = activeWorkspaceId ? (states.get(activeWorkspaceId) ?? null) : null
+    const view = buildStatusBarView(activeState, Date.now(), currentLang())
+    try {
+      await orca.host.call('statusBar.update', {
+        id: STATUS_BAR_ID,
+        visible: view.visible,
+        icon: view.icon,
+        text: view.text,
+        tone: view.tone,
+        tooltip: view.tooltip
+      })
+    } catch {
+      // Puede omitirse fuera de escritorio o en pruebas sin barra de estado.
+    }
+  }
+
+  function broadcast(): void {
+    if (disposed) return
+    orca.panels.post('sync.updated', snapshot())
+    void updateStatusBar()
+  }
+
+  function resolveProjectName(ws: HostWorkspace, projectsById: Map<string, string>): string {
+    if (ws.project && ws.project.trim()) return ws.project.trim()
+    if (ws.projectId) {
+      const fromCatalog = projectsById.get(ws.projectId)
+      if (fromCatalog) return fromCatalog
+    }
+    const folderName = basename(ws.path || '')
+    return folderName || ws.name
+  }
+
+  async function inspectWorkspace(
+    ws: HostWorkspace,
+    projectsById: Map<string, string>
+  ): Promise<WorkspaceSyncState> {
+    const now = Date.now()
+    const busyAction = busyByWorkspace.get(ws.id) ?? null
+    const previousError = lastErrorByWorkspace.get(ws.id) ?? null
+    const projectName = resolveProjectName(ws, projectsById)
+
+    if (!isLocalHost(ws.hostId)) {
+      return {
+        workspaceId: ws.id,
+        name: ws.name,
+        project: projectName,
+        path: ws.path,
+        hostId: ws.hostId,
+        supported: false,
+        isGitRepo: false,
+        branch: ws.branch,
+        upstream: null,
+        remoteName: null,
+        ahead: 0,
+        behind: 0,
+        dirtyCount: 0,
+        detached: false,
+        action: 'unsupported',
+        busyAction,
+        lastFetchedAt: lastFetchedByPath[ws.path] ?? null,
+        lastCheckedAt: now,
+        lastError: null,
+        pendingCommits: []
+      }
+    }
+
+    const inspected = await inspectGitRepo(ws.path)
+    return {
+      workspaceId: ws.id,
+      name: ws.name,
+      project: projectName,
+      path: ws.path,
+      hostId: ws.hostId,
+      supported: true,
+      isGitRepo: inspected.isGitRepo,
+      branch: inspected.branch ?? ws.branch,
+      upstream: inspected.upstream,
+      remoteName: inspected.remoteName,
+      ahead: inspected.ahead,
+      behind: inspected.behind,
+      dirtyCount: inspected.dirtyCount,
+      detached: inspected.detached,
+      action: inspected.action,
+      busyAction,
+      lastFetchedAt: lastFetchedByPath[ws.path] ?? null,
+      lastCheckedAt: now,
+      lastError: inspected.error ?? previousError,
+      pendingCommits: inspected.pendingCommits
+    }
+  }
+
+  async function refreshAll(onlyWorkspaceId?: string): Promise<SyncSnapshot> {
+    let listed: HostWorkspace[] = []
+    try {
+      const result = await orca.host.call('workspace.list')
+      listed = result.workspaces
+    } catch (err) {
+      orca.log(`Error al listar workspaces: ${sanitizeGitError(err)}`)
+      return snapshot()
+    }
+
+    const projectsById = new Map<string, string>()
+    if (orca.host.has('project.list')) {
+      try {
+        const res = await orca.host.call('project.list')
+        for (const proj of res.projects) {
+          if (proj.id && proj.name) projectsById.set(proj.id, proj.name)
+        }
+      } catch {
+        // Si project.list falla o no está disponible, resolveProjectName usa ws.project o basename(path).
+      }
+    }
+
+    // Sincronizar contexto activo si aún no tenemos ID.
+    if (!activeWorkspaceId) {
+      try {
+        const ctx = await orca.host.call('workspace.readContext')
+        if (ctx?.workspaceId) {
+          activeWorkspaceId = ctx.workspaceId
+        } else if (ctx) {
+          const match = listed.find(
+            (w) => w.name === ctx.displayName && (w.branch === ctx.branch || !ctx.branch)
+          )
+          if (match) activeWorkspaceId = match.id
+        }
+      } catch {
+        // Sin workspace enfocado aún.
+      }
+    }
+
+    const activeIds = new Set(listed.map((w) => w.id))
+    for (const id of Array.from(states.keys())) {
+      if (!activeIds.has(id)) {
+        states.delete(id)
+        lastErrorByWorkspace.delete(id)
+      }
+    }
+
+    const targets = onlyWorkspaceId
+      ? listed.filter((w) => w.id === onlyWorkspaceId)
+      : listed
+
+    // Simplificación ponytail: escaneo paralelo simple de los workspaces listados (típicamente <20).
+    // Si creciera a >50 workspaces, limitar concurrencia con una cola de 6 workers.
+    await Promise.all(
+      targets.map(async (ws) => {
+        const next = await inspectWorkspace(ws, projectsById)
+        states.set(ws.id, next)
+      })
+    )
+
+    broadcast()
+    return snapshot()
+  }
+
+  async function notify(title: string, body: string): Promise<void> {
+    try {
+      await orca.host.call('notifications.show', { title, body })
+    } catch {
+      // Notificaciones son informativas; nunca deben romper la acción Git.
+    }
+  }
+
+  async function readSettings(): Promise<{
+    autoFetchMinutes: number
+    notifyOnSuccess: boolean
+    language: 'auto' | 'en' | 'es' | 'ja' | 'zh'
+  }> {
+    try {
+      const raw = await orca.settings.get()
+      const mins = typeof raw.autoFetchMinutes === 'number' ? raw.autoFetchMinutes : 5
+      const notifySuccess = typeof raw.notifyOnSuccess === 'boolean' ? raw.notifyOnSuccess : true
+      const rawLang = raw.language
+      const language =
+        rawLang === 'en' || rawLang === 'es' || rawLang === 'ja' || rawLang === 'zh'
+          ? rawLang
+          : 'auto'
+      languageSetting = language
+      return {
+        autoFetchMinutes: Math.max(0, Math.min(60, Math.floor(mins))),
+        notifyOnSuccess: notifySuccess,
+        language
+      }
+    } catch {
+      return { autoFetchMinutes: 5, notifyOnSuccess: true, language: 'auto' }
+    }
+  }
+
+  async function executeAction(
+    workspaceId: string,
+    requested: 'primary' | RunnableGitAction,
+    silent = false
+  ): Promise<{ ok: boolean; message: string; snapshot: SyncSnapshot }> {
+    const t = STRINGS[currentLang()]
+    let current = states.get(workspaceId)
+    if (!current) {
+      await refreshAll(workspaceId)
+      current = states.get(workspaceId)
+    }
+
+    if (!current) {
+      return { ok: false, message: t.notFoundError, snapshot: snapshot() }
+    }
+
+    if (!current.supported || !current.isGitRepo) {
+      return { ok: false, message: t.unsupportedError, snapshot: snapshot() }
+    }
+
+    if (busyByWorkspace.has(workspaceId)) {
+      return { ok: false, message: t.busyError, snapshot: snapshot() }
+    }
+
+    const resolved: RunnableGitAction | null =
+      requested === 'primary' ? resolvePrimaryAction(current.action) : requested
+
+    if (!resolved) {
+      const message =
+        current.action === 'diverged'
+          ? t.divergedMsg(current.branch ?? '', current.behind, current.ahead)
+          : current.action === 'no-remote'
+            ? t.noRemoteMsg
+            : t.detachedMsg
+      if (!silent) {
+        await notify(t.manualRequiredTitle, `${current.project || current.name}: ${message}`)
+      }
+      return { ok: false, message, snapshot: snapshot() }
+    }
+
+    busyByWorkspace.set(workspaceId, resolved)
+    lastErrorByWorkspace.delete(workspaceId)
+    states.set(workspaceId, { ...current, busyAction: resolved, lastError: null })
+    broadcast()
+
+    try {
+      await runGitAction(current.path, resolved, current.remoteName)
+      lastFetchedByPath[current.path] = Date.now()
+      await savePersistedFetches()
+      busyByWorkspace.delete(workspaceId)
+      await refreshAll(workspaceId)
+
+      const updated = states.get(workspaceId)
+      const message = t.actionDone(
+        resolved,
+        updated?.remoteName ?? current.remoteName ?? 'origin',
+        updated?.branch ?? current.branch
+      )
+      if (!silent && resolved !== 'fetch') {
+        const { notifyOnSuccess } = await readSettings()
+        if (notifyOnSuccess) {
+          await notify('Git Sync', `${current.project || current.name}: ${message}`)
+        }
+      }
+      return { ok: true, message, snapshot: snapshot() }
+    } catch (err) {
+      const reason = sanitizeGitError(err)
+      busyByWorkspace.delete(workspaceId)
+      lastErrorByWorkspace.set(workspaceId, reason)
+      await refreshAll(workspaceId)
+      if (!silent) {
+        await notify(t.errorTitle(resolved), `${current.project || current.name}: ${reason}`)
+      }
+      return { ok: false, message: reason, snapshot: snapshot() }
+    }
+  }
+
+  function scheduleWorkspaceRefresh(workspaceId: string): void {
+    const existing = debounceTimers.get(workspaceId)
+    if (existing) clearTimeout(existing)
+    const timer = setTimeout(() => {
+      debounceTimers.delete(workspaceId)
+      if (!disposed) void refreshAll(workspaceId)
+    }, AGENT_DONE_DEBOUNCE_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    debounceTimers.set(workspaceId, timer)
+  }
+
+  async function configureAutoFetch(): Promise<void> {
+    if (autoFetchTimer) {
+      clearInterval(autoFetchTimer)
+      autoFetchTimer = null
+    }
+    const { autoFetchMinutes } = await readSettings()
+    if (autoFetchMinutes <= 0 || disposed) return
+
+    autoFetchTimer = setInterval(() => {
+      if (disposed || !activeWorkspaceId) return
+      const active = states.get(activeWorkspaceId)
+      if (!active || !active.supported || !active.isGitRepo || !active.remoteName) return
+      if (busyByWorkspace.has(activeWorkspaceId)) return
+      void executeAction(activeWorkspaceId, 'fetch', true)
+    }, autoFetchMinutes * 60_000)
+
+    if (typeof autoFetchTimer.unref === 'function') autoFetchTimer.unref()
+  }
+
+  // Registro de handlers del panel.
+  disposables.push(
+    orca.panels.handle('sync.getState', async (input) => {
+      if (input && typeof input.locale === 'string' && input.locale.trim()) {
+        const nextLocale = input.locale.trim()
+        if (nextLocale !== hostLocale) {
+          hostLocale = nextLocale
+          void updateStatusBar()
+        }
+      }
+      if (states.size === 0) {
+        return refreshAll()
+      }
+      return snapshot()
+    }),
+    orca.panels.handle('sync.refresh', async (input) => refreshAll(input?.workspaceId)),
+    orca.panels.handle('sync.runAction', async ({ workspaceId, action }) =>
+      executeAction(workspaceId, action)
+    ),
+    orca.panels.handle('sync.clearError', async ({ workspaceId }) => {
+      lastErrorByWorkspace.delete(workspaceId)
+      const current = states.get(workspaceId)
+      if (current) {
+        states.set(workspaceId, { ...current, lastError: null })
+        broadcast()
+      }
+      return snapshot()
+    }),
+    orca.panels.handle('sync.getCommitDetail', async ({ workspaceId, hash }) => {
+      let current = states.get(workspaceId)
+      if (!current) {
+        await refreshAll(workspaceId)
+        current = states.get(workspaceId)
+      }
+      if (!current || !current.supported || !current.isGitRepo) {
+        throw new Error('Workspace no disponible para inspeccionar commits.')
+      }
+      return inspectCommitDetail(current.path, hash)
+    }),
+    orca.panels.handle('sync.getCommitFileDiff', async ({ workspaceId, hash, filePath }) => {
+      const current = states.get(workspaceId)
+      if (!current || !current.supported || !current.isGitRepo) {
+        throw new Error('Workspace no disponible para leer diffs.')
+      }
+      return getCommitFileDiff(current.path, hash, filePath)
+    })
+  )
+
+  // Registro de comandos (incluye clic del botón en la barra de estado).
+  disposables.push(
+    orca.commands.register('git.syncActive', async () => {
+      if (!activeWorkspaceId) {
+        await refreshAll()
+      }
+      if (!activeWorkspaceId) {
+        return STRINGS[currentLang()].noFocusedSync
+      }
+      const res = await executeAction(activeWorkspaceId, 'primary')
+      return res.message
+    }),
+    orca.commands.register('git.fetchActive', async () => {
+      if (!activeWorkspaceId) {
+        await refreshAll()
+      }
+      if (!activeWorkspaceId) {
+        return STRINGS[currentLang()].noFocusedFetch
+      }
+      const res = await executeAction(activeWorkspaceId, 'fetch')
+      return res.message
+    })
+  )
+
+  // Suscripción a eventos de Orca.
+  disposables.push(
+    orca.events.on('workspace.changed', async ({ context }) => {
+      activeWorkspaceId = context?.workspaceId ?? null
+      await refreshAll(activeWorkspaceId ?? undefined)
+    }),
+    orca.events.on('workspace.created', async () => {
+      await refreshAll()
+    }),
+    orca.events.on('workspace.removed', async () => {
+      await refreshAll()
+    }),
+    orca.events.on('agent.status.changed', (payload) => {
+      if (payload.state !== 'done') return
+      const targetId = payload.workspaceListId ?? payload.workspaceId ?? activeWorkspaceId
+      if (targetId) scheduleWorkspaceRefresh(targetId)
+    }),
+    orca.settings.onDidChange(async () => {
+      await configureAutoFetch()
+      broadcast()
+    })
+  )
+
+  await loadPersistedFetches()
+  await configureAutoFetch()
+  await refreshAll()
+
+  localPollTimer = setInterval(() => {
+    if (!disposed && activeWorkspaceId && !busyByWorkspace.has(activeWorkspaceId)) {
+      void refreshAll(activeWorkspaceId)
+    }
+  }, LOCAL_POLL_MS)
+  if (typeof localPollTimer.unref === 'function') localPollTimer.unref()
+
+  cleanupFn = () => {
+    disposed = true
+    if (autoFetchTimer) clearInterval(autoFetchTimer)
+    if (localPollTimer) clearInterval(localPollTimer)
+    for (const timer of debounceTimers.values()) clearTimeout(timer)
+    debounceTimers.clear()
+    for (const d of disposables) d.dispose()
+  }
+}
+
+export function deactivate(): void {
+  if (cleanupFn) {
+    cleanupFn()
+    cleanupFn = null
+  }
+}
