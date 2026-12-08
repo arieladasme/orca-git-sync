@@ -1,4 +1,4 @@
-// Panel HTML de Orca Git Sync: Operate-mode compacto, DOM seguro (createElement + textContent) e i18n (en/es/ja/zh).
+// Panel HTML de Orca Origin Sync: Operate-mode compacto, DOM seguro (createElement + textContent) e i18n (en/es/ja/zh).
 'use strict'
 
 const root = document.getElementById('app')
@@ -657,7 +657,7 @@ function render() {
   root.replaceChildren()
 
   const header = el('header', 'header')
-  header.appendChild(el('h1', '', 'Git Sync'))
+  header.appendChild(el('h1', '', 'Origin Sync'))
   const refreshBtn = el('button', 'icon-btn')
   refreshBtn.type = 'button'
   refreshBtn.title = s.refreshTooltip

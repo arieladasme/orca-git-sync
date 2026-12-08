@@ -525,7 +525,7 @@ export function buildStatusBarView(
     return {
       visible: false,
       icon: 'branch',
-      text: 'Git Sync',
+      text: 'Origin Sync',
       tone: 'neutral',
       tooltip: t.noLocalRepoTooltip
     }

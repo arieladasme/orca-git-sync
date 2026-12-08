@@ -1,6 +1,6 @@
-# Git Sync for Orca
+# Origin Sync for Orca
 
-![Git Sync cover](images/cover.png)
+![Origin Sync cover](images/cover.png)
 
 Inspired by GitHub Desktop's smart sync workflow, built natively for [Orca](https://github.com/stablyai/orca) — a dynamic status bar button and a compact right-sidebar panel for one-click **Fetch**, **Push**, **Pull**, and **Publish**, plus an inline commit diff viewer across all your local workspaces.
 

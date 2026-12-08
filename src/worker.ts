@@ -1,4 +1,4 @@
-// Worker principal de Orca Git Sync: controla barra de estado, polling liviano, eventos y acciones Git.
+// Worker principal de Orca Origin Sync: controla barra de estado, polling liviano, eventos y acciones Git.
 import { basename } from 'node:path'
 import type { Disposable, OrcaWorkerApi } from 'orca/worker'
 import {
@@ -347,7 +347,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       if (!silent && resolved !== 'fetch') {
         const { notifyOnSuccess } = await readSettings()
         if (notifyOnSuccess) {
-          await notify('Git Sync', `${current.project || current.name}: ${message}`)
+          await notify('Origin Sync', `${current.project || current.name}: ${message}`)
         }
       }
       return { ok: true, message, snapshot: snapshot() }
