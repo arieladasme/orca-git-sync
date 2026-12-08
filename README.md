@@ -42,7 +42,7 @@ orca plugin install arieladasme/orca-git-sync
 Or from the Orca Community Plugins catalog (once published):
 
 ```sh
-orca plugin install arieladasme.orca-git-sync
+orca plugin install arieladasme.git-sync
 ```
 
 > Orca will show the plugin's permissions and ask you to confirm with `--approve <fingerprint>` on first install.

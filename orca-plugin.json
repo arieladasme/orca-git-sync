@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
-  "id": "orca-git-sync",
+  "id": "git-sync",
   "name": "Git Sync",
   "version": "0.1.0",
   "description": "Inspired by GitHub Desktop: a smart sync button in Orca's status bar and sidebar for one-click Fetch, Push, Pull and Publish across local workspaces, inline word-level commit diffs, and auto-refresh when agents finish. English, Español, 日本語, 中文. Not affiliated with GitHub.",
