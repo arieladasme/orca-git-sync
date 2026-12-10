@@ -28,7 +28,7 @@ Read via `git status --porcelain=v2 --branch --no-optional-locks` (local, no net
 | No upstream branch | `Publish branch` | `git push -u origin HEAD` |
 | Ahead (`+N`, `-0`) | `Push origin ↑N` | `git push` |
 | Behind (`+0`, `-M`) | `Pull origin ↓M` | `git pull --ff-only` |
-| Diverged (`+N`, `-M`) | `Diverged ↓M ↑N` | Warns safely — **never force-pushes** |
+| Diverged (`+N`, `-M`) | `Diverged ↓M ↑N` | `git pull --rebase --autostash`; aborts on conflict leaving the repo untouched — **never force-pushes** |
 | Up to date (`+0`, `-0`) | `Fetch origin` | `git fetch --prune origin` |
 
 ## Installation

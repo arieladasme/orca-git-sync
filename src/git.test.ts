@@ -15,6 +15,7 @@ import {
   isSafeRemoteName,
   parseCommitFiles,
   parsePorcelainV2,
+  resolvePrimaryAction,
   runGitAction,
   sanitizeGitError
 } from './git'
@@ -183,6 +184,7 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
     assert.equal(diverged.action, 'diverged')
     assert.equal(diverged.ahead, 1)
     assert.equal(diverged.behind, 1)
+    assert.equal(resolvePrimaryAction(diverged.action), 'pull')
 
     // 5. Inspección de detalle de commit y diff por archivo
     const commitHash = diverged.pendingCommits[0]?.hash
@@ -197,6 +199,28 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
 
     const singleDiff = await getCommitFileDiff(cloneA, commitHash, 'local-div.txt')
     assert.match(singleDiff.diff, /\+a/)
+
+    // 6. Pull with rebase + autostash resolves divergence without losing local changes
+    writeFileSync(join(cloneA, 'dirty.txt'), 'uncommitted\n')
+    await runGitAction(cloneA, 'pull', 'origin')
+    const rebased = await inspectGitRepo(cloneA)
+    assert.equal(rebased.behind, 0)
+    assert.equal(rebased.ahead, 1)
+    assert.equal(rebased.dirtyCount, 1)
+
+    // 7. Conflict -> rebase aborted, repo left as it was
+    writeFileSync(join(cloneA, 'clash.txt'), 'local\n')
+    await git(cloneA, ['add', 'clash.txt'])
+    await git(cloneA, ['commit', '-m', 'local conflict'])
+    await git(cloneB, ['pull'])
+    writeFileSync(join(cloneB, 'clash.txt'), 'remoto\n')
+    await git(cloneB, ['add', 'clash.txt'])
+    await git(cloneB, ['commit', '-m', 'remote conflict'])
+    await git(cloneB, ['push'])
+    await assert.rejects(runGitAction(cloneA, 'pull', 'origin'))
+    const afterConflict = await inspectGitRepo(cloneA)
+    assert.equal(afterConflict.action, 'diverged')
+    assert.equal(afterConflict.dirtyCount, 1)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -215,4 +239,38 @@ test('parseCommitFiles y isSafeCommitHash validan stats y seguridad del hash', (
   assert.equal(isSafeCommitHash('1d8d2bc3'), true)
   assert.equal(isSafeCommitHash('--exec=evil'), false)
   assert.equal(isSafeCommitHash('abc'), false)
+})
+
+test('pull with uncommitted changes: clean autostash or reported conflict', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'orca-git-sync-stash-'))
+  const origin = join(root, 'origin')
+  const clone = join(root, 'clone')
+
+  try {
+    await git(root, ['init', '-b', 'main', origin])
+    writeFileSync(join(origin, 'f.txt'), 'uno\ndos\ntres\ncuatro\ncinco\n')
+    await git(origin, ['add', 'f.txt'])
+    await git(origin, ['commit', '-m', 'base'])
+    await git(root, ['clone', origin, clone])
+
+    // 1. GitHub Desktop "Stash changes and continue" case: same file, different lines
+    writeFileSync(join(origin, 'f.txt'), 'UNO\ndos\ntres\ncuatro\ncinco\n')
+    await git(origin, ['commit', '-am', 'remote line 1'])
+    writeFileSync(join(clone, 'f.txt'), 'uno\ndos\ntres\ncuatro\nCINCO\n')
+    await git(clone, ['fetch'])
+    await runGitAction(clone, 'pull', 'origin')
+    const clean = await inspectGitRepo(clone)
+    assert.equal(clean.behind, 0)
+    assert.equal(clean.dirtyCount, 1)
+
+    // 2. Same line: pull lands, but the conflict is reported and the stash kept as backup
+    writeFileSync(join(origin, 'f.txt'), 'UNO\ndos\ntres\ncuatro\nremote\n')
+    await git(origin, ['commit', '-am', 'remote line 5'])
+    await git(clone, ['fetch'])
+    await assert.rejects(runGitAction(clone, 'pull', 'origin'), /conflict in: f\.txt/)
+    const { stdout } = await execFileAsync('git', ['stash', 'list'], { cwd: clone })
+    assert.match(stdout, /autostash/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

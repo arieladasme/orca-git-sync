@@ -314,12 +314,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       requested === 'primary' ? resolvePrimaryAction(current.action) : requested
 
     if (!resolved) {
-      const message =
-        current.action === 'diverged'
-          ? t.divergedMsg(current.branch ?? '', current.behind, current.ahead)
-          : current.action === 'no-remote'
-            ? t.noRemoteMsg
-            : t.detachedMsg
+      const message = current.action === 'no-remote' ? t.noRemoteMsg : t.detachedMsg
       if (!silent) {
         await notify(t.manualRequiredTitle, `${current.project || current.name}: ${message}`)
       }

@@ -163,6 +163,7 @@ export function resolvePrimaryAction(action: SyncAction): RunnableGitAction | nu
   if (action === 'publish' || action === 'push' || action === 'pull' || action === 'fetch') {
     return action
   }
+  if (action === 'diverged') return 'pull'
   return null
 }
 
@@ -474,7 +475,7 @@ export async function inspectCommitDetail(repoPath: string, hash: string): Promi
   }
 }
 
-/** Ejecuta fetch, push, pull (--ff-only) o publish en el repositorio local. Nunca usa --force. */
+/** Runs fetch, push, pull (--rebase --autostash) or publish on the local repo. Never uses --force. */
 export async function runGitAction(
   repoPath: string,
   action: RunnableGitAction,
@@ -490,7 +491,30 @@ export async function runGitAction(
       await execGit(repoPath, ['push'], NETWORK_TIMEOUT_MS)
       return
     case 'pull':
-      await execGit(repoPath, ['pull', '--ff-only'], NETWORK_TIMEOUT_MS)
+      // No local commits = fast-forward; diverged = replay unpushed local commits on top of
+      // the remote. Autostash protects uncommitted changes.
+      try {
+        await execGit(repoPath, ['pull', '--rebase', '--autostash'], NETWORK_TIMEOUT_MS)
+      } catch (err) {
+        // Conflict: abort so the repo is left as it was; the user resolves manually.
+        await execGit(repoPath, ['rebase', '--abort'], READ_TIMEOUT_MS).catch(() => {})
+        throw err
+      }
+      {
+        // If re-applying the autostash conflicts, git exits 0 but leaves conflict markers
+        // and keeps the changes in the stash: surface it instead of reporting success.
+        const conflicted = (
+          await execGit(repoPath, ['diff', '--name-only', '--diff-filter=U'], READ_TIMEOUT_MS)
+        )
+          .split(/\r?\n/)
+          .filter(Boolean)
+        if (conflicted.length > 0) {
+          throw new Error(
+            `Pull completed, but your uncommitted changes conflict in: ${conflicted.join(', ')}. ` +
+              'Resolve the conflict markers; your original changes are kept in git stash.'
+          )
+        }
+      }
       return
     case 'publish':
       await execGit(repoPath, ['push', '-u', remote, 'HEAD'], NETWORK_TIMEOUT_MS)

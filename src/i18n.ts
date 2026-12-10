@@ -50,7 +50,6 @@ export type WorkerStrings = {
   errorTooltip: (repo: string, branch: string, err: string) => string
   fetchTooltip: (repo: string, branch: string, fetched: string) => string
   actionDone: (action: RunnableGitAction, remote: string, branch: string | null) => string
-  divergedMsg: (branch: string, behind: number, ahead: number) => string
   noRemoteMsg: string
   detachedMsg: string
   manualRequiredTitle: string
@@ -80,7 +79,7 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     publishTooltip: (repo, br, r) => `${repo} (${br}) · Local branch without upstream · Click to publish to ${r}`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) to push · Last fetched ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) to pull · Last fetched ${f}`,
-    divergedTooltip: (repo, br, f) => `${repo} (${br}) · Diverged: manual merge or rebase needed · Last fetched ${f}`,
+    divergedTooltip: (repo, br, f) => `${repo} (${br}) · Diverged: click to pull with rebase · Last fetched ${f}`,
     noRemoteTooltip: (repo, br) => `${repo} (${br}) · Configure an origin remote to sync`,
     detachedTooltip: (repo) => `${repo} · Switch to a branch to sync`,
     errorTooltip: (repo, br, e) => `${repo} (${br}) · ${e}`,
@@ -92,7 +91,6 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
       if (a === 'pull') return `Pulled changes from ${r}${b}.`
       return `Fetched ${r}${b}.`
     },
-    divergedMsg: (br, b, a) => `Branch ${br} diverged (↓${b} ↑${a}). Resolve with manual rebase or merge.`,
     noRemoteMsg: 'This repository has no configured remote (e.g. origin).',
     detachedMsg: 'Switch to a local branch before syncing.',
     manualRequiredTitle: 'Origin Sync: manual action required',
@@ -120,7 +118,7 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     publishTooltip: (repo, br, r) => `${repo} (${br}) · Rama local sin upstream · Clic para publicar en ${r}`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) por subir · Último fetch ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) por bajar · Último fetch ${f}`,
-    divergedTooltip: (repo, br, f) => `${repo} (${br}) · Rama divergida: requiere merge o rebase manual · Último fetch ${f}`,
+    divergedTooltip: (repo, br, f) => `${repo} (${br}) · Rama divergida: clic para pull con rebase · Último fetch ${f}`,
     noRemoteTooltip: (repo, br) => `${repo} (${br}) · Configura un remoto origin para sincronizar`,
     detachedTooltip: (repo) => `${repo} · Cambia a una rama para sincronizar`,
     errorTooltip: (repo, br, e) => `${repo} (${br}) · ${e}`,
@@ -132,7 +130,6 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
       if (a === 'pull') return `Cambios descargados desde ${r}${b}.`
       return `Fetch completado en ${r}${b}.`
     },
-    divergedMsg: (br, b, a) => `La rama ${br} está divergida (↓${b} ↑${a}). Resuelve con rebase o merge manual.`,
     noRemoteMsg: 'Este repositorio no tiene remoto configurado (ej. origin).',
     detachedMsg: 'Cambia a una rama activa antes de sincronizar.',
     manualRequiredTitle: 'Origin Sync: acción manual requerida',
@@ -160,7 +157,7 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     publishTooltip: (repo, br, r) => `${repo} (${br}) · 上流未設定 · クリックして ${r} へ公開`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · 未プッシュ ${n} 件 · 最終取得: ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · 未取得 ${n} 件 · 最終取得: ${f}`,
-    divergedTooltip: (repo, br, f) => `${repo} (${br}) · 分岐あり: 手動マージ/リベースが必要 · 最終取得: ${f}`,
+    divergedTooltip: (repo, br, f) => `${repo} (${br}) · 分岐あり: クリックでリベース付きプル · 最終取得: ${f}`,
     noRemoteTooltip: (repo, br) => `${repo} (${br}) · 同期するにはリモート origin を設定してください`,
     detachedTooltip: (repo) => `${repo} · 同期するにはブランチへ切り替えてください`,
     errorTooltip: (repo, br, e) => `${repo} (${br}) · ${e}`,
@@ -172,7 +169,6 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
       if (a === 'pull') return `${r}${b} からプルしました。`
       return `${r}${b} をフェッチしました。`
     },
-    divergedMsg: (br, b, a) => `ブランチ ${br} が分岐しています (↓${b} ↑${a})。手動でマージまたはリベースしてください。`,
     noRemoteMsg: 'リモート（origin など）が設定されていません。',
     detachedMsg: '同期する前にブランチへ切り替えてください。',
     manualRequiredTitle: 'Origin Sync: 手動対応が必要です',
@@ -200,7 +196,7 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     publishTooltip: (repo, br, r) => `${repo} (${br}) · 未设置上游分支 · 点击发布到 ${r}`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} 个提交待推送 · 上次获取: ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} 个提交待拉取 · 上次获取: ${f}`,
-    divergedTooltip: (repo, br, f) => `${repo} (${br}) · 分支已分叉：请手动合并或变基 · 上次获取: ${f}`,
+    divergedTooltip: (repo, br, f) => `${repo} (${br}) · 分支已分叉：点击以变基方式拉取 · 上次获取: ${f}`,
     noRemoteTooltip: (repo, br) => `${repo} (${br}) · 请配置 origin 远程仓库以同步`,
     detachedTooltip: (repo) => `${repo} · 请切换到分支后再同步`,
     errorTooltip: (repo, br, e) => `${repo} (${br}) · ${e}`,
@@ -212,7 +208,6 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
       if (a === 'pull') return `已从 ${r}${b} 拉取更改。`
       return `已完成 ${r}${b} 获取。`
     },
-    divergedMsg: (br, b, a) => `分支 ${br} 已分叉 (↓${b} ↑${a})，请手动执行 rebase 或 merge。`,
     noRemoteMsg: '此仓库尚未配置远程仓库（例如 origin）。',
     detachedMsg: '同步前请先切换到本地分支。',
     manualRequiredTitle: 'Origin Sync: 需要手动处理',

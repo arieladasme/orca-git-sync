@@ -109,11 +109,12 @@ function getPrimaryMeta(ws, s) {
         action: 'push'
       }
     case 'pull':
+    case 'diverged':
       return {
         label: s.pull(remote, ws.behind),
         shortLabel: s.pullShort(ws.behind),
         icon: 'download',
-        tone: 'warning',
+        tone: ws.action === 'diverged' ? 'danger' : 'warning',
         action: 'pull'
       }
     case 'fetch':
@@ -495,6 +496,13 @@ function renderActiveSection(ws, lang, s) {
     const callout = el('div', 'callout danger')
     callout.appendChild(el('div', 'callout-title', s.divergedTitle))
     callout.appendChild(el('div', '', s.divergedBody(ws.behind, ws.ahead)))
+    const pullBtn = el('button', 'btn-ghost')
+    pullBtn.type = 'button'
+    pullBtn.disabled = isBusy
+    pullBtn.appendChild(svgIcon(busy === 'pull' ? 'refresh' : 'download', busy === 'pull'))
+    pullBtn.appendChild(document.createTextNode(busy === 'pull' ? s.busyShort.pull : primary.label))
+    pullBtn.addEventListener('click', () => runWorkspaceAction(ws.workspaceId, 'pull'))
+    callout.appendChild(pullBtn)
     const fetchBtn = el('button', 'btn-ghost')
     fetchBtn.type = 'button'
     fetchBtn.disabled = isBusy
@@ -620,12 +628,7 @@ function renderRepoRow(ws, s, compactFetch) {
   const busy = effectiveBusy(ws)
   const isBusy = busy !== null
 
-  if (ws.action === 'diverged') {
-    const stats = el('span', 'diff-stats')
-    stats.appendChild(el('span', 'stat-del', `↓${ws.behind}`))
-    stats.appendChild(el('span', 'stat-add', `↑${ws.ahead}`))
-    row.appendChild(stats)
-  } else if (primary && compactFetch && primary.action === 'fetch') {
+  if (primary && compactFetch && primary.action === 'fetch') {
     // En la lista "Al día" un botón ícono discreto evita repetir 10 botones idénticos con texto.
     const iconBtn = el('button', 'icon-btn')
     iconBtn.type = 'button'
