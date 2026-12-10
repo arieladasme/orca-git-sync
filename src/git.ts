@@ -1,6 +1,7 @@
 // Local Git operations via execFile (no shell), hardened against hangs and injection.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { parseUnifiedDiff } from './diff'
 import { formatRelativeTime, STRINGS, type Lang } from './i18n'
@@ -10,8 +11,10 @@ import type {
   CommitFileDiff,
   CommitFileStatus,
   DiffLine,
+  GitOperation,
   PendingCommit,
   RunnableGitAction,
+  StashEntry,
   SyncAction,
   WorkspaceSyncState
 } from './protocol'
@@ -42,6 +45,7 @@ export type ParsedStatusV2 = {
   behind: number
   dirtyCount: number
   detached: boolean
+  conflictedFiles: string[]
 }
 
 export type RepoInspection = {
@@ -55,6 +59,11 @@ export type RepoInspection = {
   detached: boolean
   action: SyncAction
   pendingCommits: PendingCommit[]
+  conflictedFiles: string[]
+  operation: GitOperation | null
+  autostash: StashEntry | null
+  defaultRef: string | null
+  behindDefault: number
   error: string | null
 }
 
@@ -91,7 +100,7 @@ export function sanitizeGitError(err: unknown): string {
   return clean.length > 240 ? `${clean.slice(0, 237)}...` : clean
 }
 
-/** Parses `git status --porcelain=v2 --branch` output. */
+/** Parses `git status --porcelain=v2 --branch [-z]` output (NUL- or newline-separated). */
 export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
   let oid: string | null = null
   let branch: string | null = null
@@ -100,9 +109,15 @@ export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
   let behind = 0
   let dirtyCount = 0
   let detached = false
+  const conflictedFiles: string[] = []
 
-  for (const rawLine of stdout.split(/\r?\n/)) {
+  const nulSeparated = stdout.includes('\0')
+  const records = nulSeparated ? stdout.split('\0') : stdout.split(/\r?\n/)
+  for (let i = 0; i < records.length; i++) {
+    const rawLine = records[i] ?? ''
     if (!rawLine) continue
+    // With -z, a rename/copy record is followed by its original path as a separate record.
+    if (nulSeparated && rawLine.startsWith('2 ')) i++
 
     if (rawLine.startsWith('# branch.oid ')) {
       const value = rawLine.slice('# branch.oid '.length).trim()
@@ -135,6 +150,12 @@ export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
       continue
     }
 
+    if (rawLine.startsWith('u ')) {
+      // u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+      const path = rawLine.split(' ').slice(10).join(' ')
+      if (path) conflictedFiles.push(path)
+    }
+
     if (
       rawLine.startsWith('1 ') ||
       rawLine.startsWith('2 ') ||
@@ -145,11 +166,17 @@ export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
     }
   }
 
-  return { oid, branch, upstream, ahead, behind, dirtyCount, detached }
+  return { oid, branch, upstream, ahead, behind, dirtyCount, detached, conflictedFiles }
 }
 
 /** GitHub Desktop-style sync state machine. */
-export function computeSyncAction(parsed: ParsedStatusV2, remoteName: string | null): SyncAction {
+export function computeSyncAction(
+  parsed: ParsedStatusV2,
+  remoteName: string | null,
+  operation: GitOperation | null = null
+): SyncAction {
+  // Checked before detached: a rebase in progress also reports a detached HEAD.
+  if (operation || parsed.conflictedFiles.length > 0) return 'conflicted'
   if (parsed.detached || !parsed.branch) return 'detached'
   if (!remoteName) return 'no-remote'
   if (!parsed.upstream) return 'publish'
@@ -229,6 +256,128 @@ async function listPendingCommits(
   }
 }
 
+const OPERATION_MARKERS: ReadonlyArray<[string, GitOperation]> = [
+  ['rebase-merge', 'rebase'],
+  ['rebase-apply', 'rebase'],
+  ['MERGE_HEAD', 'merge'],
+  ['CHERRY_PICK_HEAD', 'cherry-pick'],
+  ['REVERT_HEAD', 'revert']
+]
+
+/**
+ * Detects a merge/rebase/cherry-pick/revert in progress. Each supports `git <op> --abort`.
+ * Uses `--git-path` so it also works inside worktrees.
+ */
+async function detectOperation(repoPath: string): Promise<GitOperation | null> {
+  const out = await execGit(
+    repoPath,
+    ['rev-parse', ...OPERATION_MARKERS.flatMap(([marker]) => ['--git-path', marker])],
+    READ_TIMEOUT_MS
+  )
+  const paths = out.split(/\r?\n/)
+  for (const [index, [, operation]] of OPERATION_MARKERS.entries()) {
+    const markerPath = paths[index]?.trim()
+    if (markerPath && existsSync(resolve(repoPath, markerPath))) return operation
+  }
+  return null
+}
+
+/** Refuses to start a sync on top of an operation the user started; aborting it would lose their work. */
+async function assertNoOperation(repoPath: string): Promise<void> {
+  const operation = await detectOperation(repoPath)
+  if (operation) throw new Error(`A ${operation} is in progress. Finish or abort it first.`)
+}
+
+type StashListEntry = StashEntry & { ref: string; subject: string }
+
+async function listStashes(repoPath: string): Promise<StashListEntry[]> {
+  const out = await execGit(
+    repoPath,
+    ['--no-optional-locks', 'stash', 'list', '--format=%H%x1f%gd%x1f%ct%x1f%gs'],
+    READ_TIMEOUT_MS
+  )
+  return out
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [hash = '', ref = '', epochStr = '', subject = ''] = line.split('\x1f')
+      return { hash, ref, subject, timestampMs: Number(epochStr) * 1000 }
+    })
+}
+
+/** Latest stash created by `--autostash` (pull or update); other stashes belong to the user. */
+async function findLatestAutostash(repoPath: string): Promise<StashEntry | null> {
+  const entry = (await listStashes(repoPath)).find((s) => s.subject === 'autostash')
+  return entry ? { hash: entry.hash, timestampMs: entry.timestampMs } : null
+}
+
+/** Remote default branch as `<remote>/<name>`, e.g. `origin/main`. */
+async function detectDefaultRef(repoPath: string, remote: string): Promise<string | null> {
+  const head = await execGit(
+    repoPath,
+    ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`],
+    READ_TIMEOUT_MS
+  ).catch(() => '')
+  if (head.trim()) return head.trim()
+  for (const name of ['main', 'master']) {
+    const ok = await execGit(
+      repoPath,
+      ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${name}`],
+      READ_TIMEOUT_MS
+    ).then(
+      () => true,
+      () => false
+    )
+    if (ok) return `${remote}/${name}`
+  }
+  return null
+}
+
+/** Commits on the remote default branch missing from HEAD; 0 when tracking that branch itself. */
+async function countBehindDefault(
+  repoPath: string,
+  defaultRef: string | null,
+  upstream: string | null
+): Promise<number> {
+  if (!defaultRef || defaultRef === upstream) return 0
+  const out = await execGit(
+    repoPath,
+    ['--no-optional-locks', 'rev-list', '--count', `HEAD..${defaultRef}`],
+    READ_TIMEOUT_MS
+  ).catch(() => '0')
+  return Number(out.trim()) || 0
+}
+
+/** Unmerged paths, relative to the repo root (NUL-separated so non-ASCII names aren't quoted). */
+async function listConflictedFiles(repoPath: string): Promise<string[]> {
+  const out = await execGit(repoPath, ['diff', '--name-only', '-z', '--diff-filter=U'], READ_TIMEOUT_MS)
+  return out.split('\0').filter(Boolean)
+}
+
+const CONFLICT_MARKER = /^<{7}( |$)/m
+
+/**
+ * Re-applying an autostash that conflicts makes git exit 0 but leave conflict markers and keep
+ * the changes in the stash: surface it instead of reporting success.
+ */
+async function assertNoConflicts(repoPath: string, operationLabel: string): Promise<void> {
+  const conflicted = await listConflictedFiles(repoPath)
+  if (conflicted.length > 0) {
+    throw new Error(
+      `${operationLabel} completed, but your uncommitted changes conflict in: ${conflicted.join(', ')}. ` +
+        'Resolve them from the panel; your original changes are kept in git stash.'
+    )
+  }
+}
+
+const NO_EXTRAS = {
+  conflictedFiles: [],
+  operation: null,
+  autostash: null,
+  defaultRef: null,
+  behindDefault: 0
+} satisfies Partial<RepoInspection>
+
 /** Inspects local Git repo state without touching the network. */
 export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> {
   if (!repoPath || !existsSync(repoPath)) {
@@ -243,6 +392,7 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       detached: false,
       action: 'unsupported',
       pendingCommits: [],
+      ...NO_EXTRAS,
       error: 'Workspace folder does not exist on this machine.'
     }
   }
@@ -250,12 +400,23 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
   try {
     const statusOut = await execGit(
       repoPath,
-      ['--no-optional-locks', 'status', '--porcelain=v2', '--branch'],
+      ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z'],
       READ_TIMEOUT_MS
     )
     const parsed = parsePorcelainV2(statusOut)
+    // Independent lookups run in parallel: each git spawn costs ~50-100 ms on Windows.
     const remoteName = await detectRemoteName(repoPath, parsed.upstream)
-    const action = computeSyncAction(parsed, remoteName)
+    const [operation, autostash, defaultInfo] = await Promise.all([
+      detectOperation(repoPath),
+      findLatestAutostash(repoPath).catch(() => null),
+      (async () => {
+        const ref = remoteName ? await detectDefaultRef(repoPath, remoteName) : null
+        return { ref, behind: await countBehindDefault(repoPath, ref, parsed.upstream) }
+      })()
+    ])
+    const action = computeSyncAction(parsed, remoteName, operation)
+    const defaultRef = defaultInfo.ref
+    const behindDefault = defaultInfo.behind
 
     const shouldListCommits =
       parsed.oid !== null && (parsed.ahead > 0 || (action === 'publish' && Boolean(parsed.branch)))
@@ -274,6 +435,11 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       detached: parsed.detached,
       action,
       pendingCommits,
+      conflictedFiles: parsed.conflictedFiles,
+      operation,
+      autostash,
+      defaultRef,
+      behindDefault,
       error: null
     }
   } catch (err) {
@@ -290,6 +456,7 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       detached: false,
       action: notGit ? 'unsupported' : 'error',
       pendingCommits: [],
+      ...NO_EXTRAS,
       error: notGit ? null : message
     }
   }
@@ -475,11 +642,15 @@ export async function inspectCommitDetail(repoPath: string, hash: string): Promi
   }
 }
 
-/** Runs fetch, push, pull (--rebase --autostash) or publish on the local repo. Never uses --force. */
+/**
+ * Runs a sync or local recovery action on the local repo. Never uses --force.
+ * `target` is the file path for resolve actions and the stash hash for stash actions.
+ */
 export async function runGitAction(
   repoPath: string,
   action: RunnableGitAction,
-  remoteName: string | null
+  remoteName: string | null,
+  target?: string
 ): Promise<void> {
   const remote = isSafeRemoteName(remoteName) ? remoteName : 'origin'
 
@@ -493,32 +664,103 @@ export async function runGitAction(
     case 'pull':
       // No local commits = fast-forward; diverged = replay unpushed local commits on top of
       // the remote. Autostash protects uncommitted changes.
+      await assertNoOperation(repoPath)
       try {
         await execGit(repoPath, ['pull', '--rebase', '--autostash'], NETWORK_TIMEOUT_MS)
       } catch (err) {
-        // Conflict: abort so the repo is left as it was; the user resolves manually.
-        await execGit(repoPath, ['rebase', '--abort'], READ_TIMEOUT_MS).catch(() => {})
+        // Conflict: abort the rebase this pull started (none existed before, see the guard above).
+        if ((await detectOperation(repoPath)) === 'rebase') {
+          await execGit(repoPath, ['rebase', '--abort'], READ_TIMEOUT_MS).catch(() => {})
+        }
         throw err
       }
-      {
-        // If re-applying the autostash conflicts, git exits 0 but leaves conflict markers
-        // and keeps the changes in the stash: surface it instead of reporting success.
-        const conflicted = (
-          await execGit(repoPath, ['diff', '--name-only', '--diff-filter=U'], READ_TIMEOUT_MS)
-        )
-          .split(/\r?\n/)
-          .filter(Boolean)
-        if (conflicted.length > 0) {
-          throw new Error(
-            `Pull completed, but your uncommitted changes conflict in: ${conflicted.join(', ')}. ` +
-              'Resolve the conflict markers; your original changes are kept in git stash.'
-          )
-        }
-      }
+      await assertNoConflicts(repoPath, 'Pull')
       return
     case 'publish':
       await execGit(repoPath, ['push', '-u', remote, 'HEAD'], NETWORK_TIMEOUT_MS)
       return
+    case 'update-default': {
+      // Merge rather than rebase: the branch may already be published and we never force-push.
+      await assertNoOperation(repoPath)
+      const defaultRef = await detectDefaultRef(repoPath, remote)
+      if (!defaultRef) throw new Error('Could not find the default branch on the remote.')
+      // The panel sends the ref it displayed; refuse if it changed meanwhile.
+      if (target && target !== defaultRef) {
+        throw new Error('The default branch changed. Refresh and try again.')
+      }
+      try {
+        await execGit(repoPath, ['merge', '--no-edit', '--autostash', defaultRef], NETWORK_TIMEOUT_MS)
+      } catch (err) {
+        // Abort only the merge this action started; --abort also re-applies the autostash.
+        if ((await detectOperation(repoPath)) === 'merge') {
+          await execGit(repoPath, ['merge', '--abort'], READ_TIMEOUT_MS).catch(() => {})
+        }
+        throw err
+      }
+      await assertNoConflicts(repoPath, 'Update')
+      return
+    }
+    case 'stash-restore':
+    case 'stash-discard': {
+      // Resolve the ref from the hash at run time: stash indices shift as entries are added.
+      // Only autostash entries: other stashes belong to the user and are never touched.
+      const entry = isSafeCommitHash(target)
+        ? (await listStashes(repoPath)).find((s) => s.hash === target && s.subject === 'autostash')
+        : undefined
+      if (!entry) throw new Error('The stashed changes no longer exist.')
+      // Re-check right before acting: another process may have pushed a stash and shifted indices.
+      const current = await execGit(repoPath, ['rev-parse', '--verify', '--quiet', entry.ref], READ_TIMEOUT_MS)
+        .then((out) => out.trim())
+        .catch(() => '')
+      if (current !== entry.hash) throw new Error('The stash list changed. Refresh and try again.')
+      if (action === 'stash-discard') {
+        await execGit(repoPath, ['stash', 'drop', entry.ref], READ_TIMEOUT_MS)
+        return
+      }
+      try {
+        await execGit(repoPath, ['stash', 'pop', entry.ref], READ_TIMEOUT_MS)
+      } catch (err) {
+        // On conflict git keeps the stash entry; report it in plain words.
+        await assertNoConflicts(repoPath, 'Restore')
+        throw err
+      }
+      return
+    }
+    case 'resolve-mine':
+    case 'resolve-incoming': {
+      // Only conflicts left by applying a stash: ours = HEAD (incoming), theirs = stash (mine).
+      // During a merge/rebase the sides differ, so that case is left to the terminal.
+      await assertNoOperation(repoPath)
+      if (!target || !(await listConflictedFiles(repoPath)).includes(target)) {
+        throw new Error('That file is not in conflict.')
+      }
+      // The discarded side must still exist somewhere: require the autostash backup.
+      if (!(await findLatestAutostash(repoPath))) {
+        throw new Error('No stashed backup found for this conflict. Resolve it in your editor.')
+      }
+      // Paths are relative to the repo root; the workspace may be a subfolder.
+      const root = (await execGit(repoPath, ['rev-parse', '--show-toplevel'], READ_TIMEOUT_MS)).trim()
+      const absolute = resolve(root, target)
+      if (existsSync(absolute)) {
+        const content = readFileSync(absolute, 'utf8')
+        // Text file without markers = already edited by hand; checkout would overwrite that work.
+        if (!content.includes('\0') && !CONFLICT_MARKER.test(content)) {
+          throw new Error('This file was already edited by hand. Finish it in your editor.')
+        }
+      }
+      const side = action === 'resolve-mine' ? '--theirs' : '--ours'
+      // --literal-pathspecs: a name like `*` or `a[1].txt` must not match other files.
+      await execGit(root, ['--literal-pathspecs', 'checkout', side, '--', target], READ_TIMEOUT_MS)
+      // Unstage so the file ends up as a plain uncommitted change.
+      await execGit(root, ['--literal-pathspecs', 'reset', '-q', '--', target], READ_TIMEOUT_MS)
+      return
+    }
+    case 'abort-operation': {
+      const operation = await detectOperation(repoPath)
+      if (!operation) throw new Error('No merge, rebase, cherry-pick or revert in progress.')
+      await execGit(repoPath, [operation, '--abort'], READ_TIMEOUT_MS)
+      return
+    }
   }
 }
 
@@ -602,6 +844,14 @@ export function buildStatusBarView(
         text: t.divergedLabel(state.behind, state.ahead),
         tone: 'danger',
         tooltip: t.divergedTooltip(repoLabel, branchLabel, fetchedLabel)
+      }
+    case 'conflicted':
+      return {
+        visible: true,
+        icon: 'warning',
+        text: t.conflictedLabel(state.conflictedFiles.length),
+        tone: 'danger',
+        tooltip: t.conflictedTooltip(repoLabel, branchLabel)
       }
     case 'no-remote':
       return {

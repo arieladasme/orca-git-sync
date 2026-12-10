@@ -1,10 +1,29 @@
 // Typed contract shared between the worker (src/worker.ts) and the panel (panel/app.js).
 
-export type RunnableGitAction = 'fetch' | 'push' | 'pull' | 'publish'
+export type SyncGitAction = 'fetch' | 'push' | 'pull' | 'publish'
+
+/** Recovery actions: local except `update-default`, which merges the already-fetched default branch. */
+export type RecoveryGitAction =
+  | 'update-default'
+  | 'stash-restore'
+  | 'stash-discard'
+  | 'resolve-mine'
+  | 'resolve-incoming'
+  | 'abort-operation'
+
+export type RunnableGitAction = SyncGitAction | RecoveryGitAction
+
+export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+
+export type StashEntry = {
+  hash: string
+  timestampMs: number
+}
 
 export type SyncAction =
-  | RunnableGitAction
+  | SyncGitAction
   | 'diverged'
+  | 'conflicted'
   | 'no-remote'
   | 'detached'
   | 'unsupported'
@@ -83,6 +102,16 @@ export type WorkspaceSyncState = {
   lastCheckedAt: number
   lastError: string | null
   pendingCommits: PendingCommit[]
+  /** Files with conflict markers (e.g. after re-applying an autostash). */
+  conflictedFiles: string[]
+  /** Merge, rebase, cherry-pick or revert in progress, started outside the plugin. */
+  operation: GitOperation | null
+  /** Latest stash created by `--autostash`, offered for restore/discard. */
+  autostash: StashEntry | null
+  /** Remote default branch, e.g. `origin/main`. */
+  defaultRef: string | null
+  /** Commits on `defaultRef` missing from HEAD (0 when tracking it). */
+  behindDefault: number
 }
 
 export type SyncSnapshot = {
@@ -95,6 +124,8 @@ export type SyncSnapshot = {
 export type RunActionInput = {
   workspaceId: string
   action: 'primary' | RunnableGitAction
+  /** File path for resolve actions, stash hash for stash actions, expected ref for `update-default`. */
+  target?: string
 }
 
 export type RunActionOutput = {
@@ -109,7 +140,7 @@ declare module 'orca' {
     'sync.getState': { input?: { locale?: string }; output: SyncSnapshot }
     /** Re-scans local Git state (no network) for one or all workspaces. */
     'sync.refresh': { input?: { workspaceId?: string }; output: SyncSnapshot }
-    /** Runs the primary action or a specific Git action (fetch, push, pull, publish). */
+    /** Runs the primary action or a specific Git action (sync or local recovery). */
     'sync.runAction': { input: RunActionInput; output: RunActionOutput }
     /** Clears a workspace's last error message. */
     'sync.clearError': { input: { workspaceId: string }; output: SyncSnapshot }

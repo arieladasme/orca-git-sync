@@ -12,10 +12,12 @@ const state = {
   commitsOpen: true,
   syncedOpen: false,
   wrapDiff: true,
-  selectedCommit: null // { workspaceId, hash, loading, loadingFile, detail, error }
+  selectedCommit: null, // { workspaceId, hash, loading, loadingFile, detail, error }
+  armedConfirm: null // "workspaceId:action:target" of a two-step button awaiting its second click
 }
 
 let feedbackTimer = null
+const CONFIRM_WINDOW_MS = 4000
 
 function currentLang() {
   const setting = state.snapshot && state.snapshot.languageSetting
@@ -139,7 +141,9 @@ function isPendingWorkspace(ws) {
     ws.action === 'push' ||
     ws.action === 'pull' ||
     ws.action === 'publish' ||
-    ws.action === 'diverged'
+    ws.action === 'diverged' ||
+    ws.action === 'conflicted' ||
+    Boolean(ws.autostash)
   )
 }
 
@@ -182,7 +186,7 @@ async function refreshAll() {
   }
 }
 
-async function runWorkspaceAction(workspaceId, action) {
+async function runWorkspaceAction(workspaceId, action, target) {
   const { s } = t()
   state.feedback = null
   state.pendingActions.set(workspaceId, action)
@@ -190,7 +194,7 @@ async function runWorkspaceAction(workspaceId, action) {
   try {
     const result = await window.orca.plugin.request(
       'sync.runAction',
-      { workspaceId, action },
+      { workspaceId, action, target },
       { timeoutMs: 65_000 }
     )
     state.snapshot = result.snapshot
@@ -455,6 +459,88 @@ function renderCommitInspector(selected, lang, s) {
   return wrap
 }
 
+/**
+ * Ghost button bound to a worker action. `confirmLabel` makes it two-step: the first click arms
+ * it (label changes) and only a second click within a few seconds runs the action.
+ */
+function actionButton(ws, s, action, label, opts = {}) {
+  const busy = effectiveBusy(ws)
+  const confirmKey = `${ws.workspaceId}:${action}:${opts.target || ''}`
+  const armed = opts.confirmLabel && state.armedConfirm === confirmKey
+  const btn = el('button', 'btn-ghost')
+  btn.type = 'button'
+  btn.disabled = busy !== null
+  if (opts.icon || busy === action) {
+    btn.appendChild(svgIcon(busy === action ? 'refresh' : opts.icon, busy === action))
+  }
+  btn.appendChild(
+    document.createTextNode(busy === action ? s.busyShort[action] : armed ? opts.confirmLabel : label)
+  )
+  btn.addEventListener('click', () => {
+    if (opts.confirmLabel && !armed) {
+      state.armedConfirm = confirmKey
+      setTimeout(() => {
+        if (state.armedConfirm === confirmKey) {
+          state.armedConfirm = null
+          render()
+        }
+      }, CONFIRM_WINDOW_MS)
+      render()
+      return
+    }
+    state.armedConfirm = null
+    runWorkspaceAction(ws.workspaceId, action, opts.target)
+  })
+  return btn
+}
+
+function renderConflicts(ws, s) {
+  const callout = el('div', 'callout danger')
+  callout.appendChild(el('div', 'callout-title', s.conflictsTitle(ws.conflictedFiles.length)))
+  if (ws.operation) {
+    // Merge/rebase started outside the plugin: per-file sides differ, so only offer abort.
+    callout.appendChild(el('div', '', s.operationBody(ws.operation)))
+    callout.appendChild(
+      actionButton(ws, s, 'abort-operation', s.abortOperation(ws.operation), {
+        icon: 'close',
+        confirmLabel: s.confirmAbort
+      })
+    )
+    return callout
+  }
+  callout.appendChild(el('div', '', s.conflictsBody))
+  const list = el('div', 'conflict-list')
+  for (const file of ws.conflictedFiles) {
+    const row = el('div', 'conflict-row')
+    row.appendChild(el('span', 'file-path', file))
+    const actions = el('span', 'callout-actions')
+    actions.appendChild(actionButton(ws, s, 'resolve-mine', s.keepMine, { target: file }))
+    actions.appendChild(actionButton(ws, s, 'resolve-incoming', s.keepIncoming, { target: file }))
+    row.appendChild(actions)
+    list.appendChild(row)
+  }
+  callout.appendChild(list)
+  return callout
+}
+
+function renderAutostash(ws, lang, s) {
+  const callout = el('div', 'callout')
+  callout.appendChild(el('div', 'callout-title', s.stashTitle))
+  callout.appendChild(el('div', '', s.stashBody(i18n.formatRelative(ws.autostash.timestampMs, lang))))
+  const actions = el('div', 'callout-actions')
+  const target = ws.autostash.hash
+  actions.appendChild(actionButton(ws, s, 'stash-restore', s.stashRestore, { icon: 'download', target }))
+  actions.appendChild(
+    actionButton(ws, s, 'stash-discard', s.stashDiscard, {
+      icon: 'close',
+      target,
+      confirmLabel: s.stashConfirmDiscard
+    })
+  )
+  callout.appendChild(actions)
+  return callout
+}
+
 function renderActiveSection(ws, lang, s) {
   const frag = document.createDocumentFragment()
   const title = formatRepoTitle(ws)
@@ -513,6 +599,8 @@ function renderActiveSection(ws, lang, s) {
     fetchBtn.addEventListener('click', () => runWorkspaceAction(ws.workspaceId, 'fetch'))
     callout.appendChild(fetchBtn)
     zone.appendChild(callout)
+  } else if (ws.action === 'conflicted') {
+    zone.appendChild(renderConflicts(ws, s))
   } else if (ws.action === 'no-remote') {
     const callout = el('div', 'callout')
     callout.appendChild(el('div', 'callout-title', s.noRemoteTitle))
@@ -551,7 +639,19 @@ function renderActiveSection(ws, lang, s) {
     fetchGhost.addEventListener('click', () => runWorkspaceAction(ws.workspaceId, 'fetch'))
     subRow.appendChild(fetchGhost)
   }
+  if (ws.behindDefault > 0 && ws.defaultRef && ws.action !== 'conflicted') {
+    subRow.appendChild(
+      actionButton(ws, s, 'update-default', s.updateFrom(ws.defaultRef, ws.behindDefault), {
+        icon: 'download',
+        target: ws.defaultRef
+      })
+    )
+  }
   zone.appendChild(subRow)
+
+  if (ws.autostash && ws.action !== 'conflicted') {
+    zone.appendChild(renderAutostash(ws, lang, s))
+  }
 
   if (ws.lastError) {
     const errBox = el('div', 'callout danger')
@@ -648,7 +748,15 @@ function renderRepoRow(ws, s, compactFetch) {
     row.appendChild(btn)
   } else {
     row.appendChild(
-      el('span', 'repo-muted-tag', ws.action === 'no-remote' ? s.noRemoteShort : s.reviewShort)
+      el(
+        'span',
+        'repo-muted-tag',
+        ws.action === 'no-remote'
+          ? s.noRemoteShort
+          : ws.action === 'conflicted'
+            ? s.conflictsShort
+            : s.reviewShort
+      )
     )
   }
 

@@ -795,3 +795,32 @@ button:disabled {
   color: var(--fg);
   font-size: 12.5px;
 }
+
+/* Recovery callouts: inline action rows and per-file conflict list */
+.callout-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.conflict-row .file-path {
+  min-width: 0;
+}
+
+.conflict-row .callout-actions {
+  flex: none;
+}

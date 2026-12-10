@@ -135,10 +135,12 @@ test('worker detects pending commit, updates status bar and pushes via command',
       receivedAt: Date.now()
     })
 
-    // Wait for the 400ms debounce + git inspection.
-    await new Promise((resolve) => setTimeout(resolve, 700))
-
-    const afterAgent = await worker.request('sync.getState')
+    // Poll instead of a fixed sleep: 400ms debounce + git inspection time varies by machine.
+    let afterAgent = await worker.request('sync.getState')
+    for (let waited = 0; afterAgent.workspaces[0]?.action !== 'push' && waited < 5000; waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      afterAgent = await worker.request('sync.getState')
+    }
     assert.equal(afterAgent.workspaces[0]?.action, 'push')
     assert.equal(afterAgent.workspaces[0]?.ahead, 1)
 

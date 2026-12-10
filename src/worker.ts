@@ -11,7 +11,7 @@ import {
   runGitAction,
   sanitizeGitError
 } from './git'
-import { resolveLang, STRINGS, type Lang } from './i18n'
+import { actionDoneMessage, resolveLang, STRINGS, type Lang } from './i18n'
 import type {
   RunnableGitAction,
   SyncSnapshot,
@@ -22,6 +22,8 @@ const STATUS_BAR_ID = 'git-sync-status'
 const STORAGE_LAST_FETCHED = 'lastFetchedByPath'
 const LOCAL_POLL_MS = 15_000
 const AGENT_DONE_DEBOUNCE_MS = 400
+// Actions that change history worth a desktop notification; quick local fixes show panel feedback only.
+const NOTIFY_ON_SUCCESS: ReadonlySet<RunnableGitAction> = new Set(['push', 'pull', 'publish', 'update-default'])
 
 type HostWorkspace = {
   id: string
@@ -160,7 +162,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         lastFetchedAt: lastFetchedByPath[ws.path] ?? null,
         lastCheckedAt: now,
         lastError: null,
-        pendingCommits: []
+        pendingCommits: [],
+        conflictedFiles: [],
+        operation: null,
+        autostash: null,
+        defaultRef: null,
+        behindDefault: 0
       }
     }
 
@@ -185,7 +192,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       lastFetchedAt: lastFetchedByPath[ws.path] ?? null,
       lastCheckedAt: now,
       lastError: inspected.error ?? previousError,
-      pendingCommits: inspected.pendingCommits
+      pendingCommits: inspected.pendingCommits,
+      conflictedFiles: inspected.conflictedFiles,
+      operation: inspected.operation,
+      autostash: inspected.autostash,
+      defaultRef: inspected.defaultRef,
+      behindDefault: inspected.behindDefault
     }
   }
 
@@ -289,7 +301,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   async function executeAction(
     workspaceId: string,
     requested: 'primary' | RunnableGitAction,
-    silent = false
+    silent = false,
+    target?: string
   ): Promise<{ ok: boolean; message: string; snapshot: SyncSnapshot }> {
     const t = STRINGS[currentLang()]
     let current = states.get(workspaceId)
@@ -314,7 +327,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       requested === 'primary' ? resolvePrimaryAction(current.action) : requested
 
     if (!resolved) {
-      const message = current.action === 'no-remote' ? t.noRemoteMsg : t.detachedMsg
+      const message =
+        current.action === 'conflicted'
+          ? t.conflictedMsg
+          : current.action === 'no-remote'
+            ? t.noRemoteMsg
+            : t.detachedMsg
       if (!silent) {
         await notify(t.manualRequiredTitle, `${current.project || current.name}: ${message}`)
       }
@@ -327,19 +345,23 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     broadcast()
 
     try {
-      await runGitAction(current.path, resolved, current.remoteName)
-      lastFetchedByPath[current.path] = Date.now()
-      await savePersistedFetches()
+      await runGitAction(current.path, resolved, current.remoteName, target)
+      // Only network sync actions refresh "last fetched"; local recovery actions don't contact the remote.
+      if (resolved === 'fetch' || resolved === 'pull' || resolved === 'push' || resolved === 'publish') {
+        lastFetchedByPath[current.path] = Date.now()
+        await savePersistedFetches()
+      }
       busyByWorkspace.delete(workspaceId)
       await refreshAll(workspaceId)
 
       const updated = states.get(workspaceId)
-      const message = t.actionDone(
+      const message = actionDoneMessage(
+        currentLang(),
         resolved,
         updated?.remoteName ?? current.remoteName ?? 'origin',
         updated?.branch ?? current.branch
       )
-      if (!silent && resolved !== 'fetch') {
+      if (!silent && NOTIFY_ON_SUCCESS.has(resolved)) {
         const { notifyOnSuccess } = await readSettings()
         if (notifyOnSuccess) {
           await notify('Origin Sync', `${current.project || current.name}: ${message}`)
@@ -404,8 +426,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return snapshot()
     }),
     orca.panels.handle('sync.refresh', async (input) => refreshAll(input?.workspaceId)),
-    orca.panels.handle('sync.runAction', async ({ workspaceId, action }) =>
-      executeAction(workspaceId, action)
+    orca.panels.handle('sync.runAction', async ({ workspaceId, action, target }) =>
+      executeAction(workspaceId, action, false, target)
     ),
     orca.panels.handle('sync.clearError', async ({ workspaceId }) => {
       lastErrorByWorkspace.delete(workspaceId)

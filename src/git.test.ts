@@ -1,6 +1,6 @@
 // Unit tests plus real integration tests against temporary Git repos.
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -57,7 +57,16 @@ test('parsePorcelainV2 extracts branch, upstream, ahead/behind and modified file
 })
 
 test('computeSyncAction covers the GitHub Desktop-style state machine', () => {
-  const base = { oid: 'abc', branch: 'feat/sync', upstream: 'origin/feat/sync', ahead: 0, behind: 0, dirtyCount: 0, detached: false }
+  const base = {
+    oid: 'abc',
+    branch: 'feat/sync',
+    upstream: 'origin/feat/sync',
+    ahead: 0,
+    behind: 0,
+    dirtyCount: 0,
+    detached: false,
+    conflictedFiles: [] as string[]
+  }
   assert.equal(computeSyncAction(base, 'origin'), 'fetch')
   assert.equal(computeSyncAction({ ...base, ahead: 2 }, 'origin'), 'push')
   assert.equal(computeSyncAction({ ...base, behind: 4 }, 'origin'), 'pull')
@@ -65,6 +74,10 @@ test('computeSyncAction covers the GitHub Desktop-style state machine', () => {
   assert.equal(computeSyncAction({ ...base, upstream: null }, 'origin'), 'publish')
   assert.equal(computeSyncAction(base, null), 'no-remote')
   assert.equal(computeSyncAction({ ...base, detached: true, branch: null }, 'origin'), 'detached')
+  // Conflicts win over everything, including the detached HEAD a rebase in progress reports.
+  assert.equal(computeSyncAction({ ...base, conflictedFiles: ['a.ts'] }, 'origin'), 'conflicted')
+  assert.equal(computeSyncAction({ ...base, detached: true, branch: null }, 'origin', 'rebase'), 'conflicted')
+  assert.equal(resolvePrimaryAction('conflicted'), null)
 })
 
 test('sanitizeGitError redacts credentials in remote URLs and validates remote names', () => {
@@ -101,7 +114,12 @@ test('buildStatusBarView reflects text, icon and tone per state', () => {
     lastFetchedAt: Date.now() - 120_000,
     lastCheckedAt: Date.now(),
     lastError: null,
-    pendingCommits: []
+    pendingCommits: [],
+    conflictedFiles: [],
+    operation: null,
+    autostash: null,
+    defaultRef: null,
+    behindDefault: 0
   }
 
   const pushView = buildStatusBarView(base)
@@ -273,4 +291,202 @@ test('pull with uncommitted changes: clean autostash or reported conflict', asyn
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+async function gitOut(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, { cwd })
+  return stdout
+}
+
+/** Origin repo on `main` with a 5-line file, plus a clone of it. */
+async function setupOriginAndClone(prefix: string): Promise<{ root: string; origin: string; clone: string }> {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  const origin = join(root, 'origin')
+  const clone = join(root, 'clone')
+  await git(root, ['init', '-b', 'main', origin])
+  writeFileSync(join(origin, 'f.txt'), 'one\ntwo\nthree\nfour\nfive\n')
+  writeFileSync(join(origin, 'g.txt'), 'alpha\n')
+  writeFileSync(join(origin, 'café.txt'), 'base\n')
+  await git(origin, ['add', '.'])
+  await git(origin, ['commit', '-m', 'base'])
+  await git(root, ['clone', origin, clone])
+  return { root, origin, clone }
+}
+
+test('autostash conflict: conflicted state, per-file resolve and stash discard', async () => {
+  const { root, origin, clone } = await setupOriginAndClone('orca-git-sync-resolve-')
+  try {
+    writeFileSync(join(origin, 'f.txt'), 'one\ntwo\nthree\nfour\nremote\n')
+    writeFileSync(join(origin, 'g.txt'), 'remote-alpha\n')
+    writeFileSync(join(origin, 'café.txt'), 'remote\n')
+    await git(origin, ['commit', '-am', 'remote edits'])
+    writeFileSync(join(clone, 'f.txt'), 'one\ntwo\nthree\nfour\nlocal\n')
+    writeFileSync(join(clone, 'g.txt'), 'local-alpha\n')
+    writeFileSync(join(clone, 'café.txt'), 'local\n')
+    await git(clone, ['fetch'])
+    await assert.rejects(runGitAction(clone, 'pull', 'origin'))
+
+    const conflicted = await inspectGitRepo(clone)
+    assert.equal(conflicted.action, 'conflicted')
+    // Non-ASCII names come through unquoted thanks to -z.
+    assert.deepEqual([...conflicted.conflictedFiles].sort(), ['café.txt', 'f.txt', 'g.txt'])
+    assert.equal(conflicted.operation, null)
+    assert.ok(conflicted.autostash && isSafeCommitHash(conflicted.autostash.hash))
+
+    // Guard rails: only conflicted paths and existing stashes are accepted.
+    await assert.rejects(runGitAction(clone, 'resolve-mine', 'origin', 'nope.txt'), /not in conflict/)
+    await assert.rejects(runGitAction(clone, 'stash-discard', 'origin', 'deadbeef'), /no longer exist/)
+
+    // A conflicted file already edited by hand is never overwritten.
+    writeFileSync(join(clone, 'g.txt'), 'merged by hand\n')
+    await assert.rejects(runGitAction(clone, 'resolve-mine', 'origin', 'g.txt'), /edited by hand/)
+    writeFileSync(join(clone, 'g.txt'), '<<<<<<< Updated upstream\nremote-alpha\n=======\nlocal-alpha\n>>>>>>> Stashed changes\n')
+
+    await runGitAction(clone, 'resolve-mine', 'origin', 'f.txt')
+    await runGitAction(clone, 'resolve-incoming', 'origin', 'g.txt')
+    await runGitAction(clone, 'resolve-mine', 'origin', 'café.txt')
+    assert.equal(readFileSync(join(clone, 'café.txt'), 'utf8').replace(/\r/g, ''), 'local\n')
+    assert.equal(readFileSync(join(clone, 'f.txt'), 'utf8').replace(/\r/g, ''), 'one\ntwo\nthree\nfour\nlocal\n')
+    assert.equal(readFileSync(join(clone, 'g.txt'), 'utf8').replace(/\r/g, ''), 'remote-alpha\n')
+
+    const resolved = await inspectGitRepo(clone)
+    assert.equal(resolved.action, 'fetch')
+    assert.equal(resolved.conflictedFiles.length, 0)
+    assert.equal(resolved.dirtyCount, 2)
+    assert.ok(resolved.autostash, 'stash is kept as a backup until discarded')
+
+    await runGitAction(clone, 'stash-discard', 'origin', resolved.autostash.hash)
+    assert.equal((await inspectGitRepo(clone)).autostash, null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('stash-restore re-applies an autostash entry and drops it', async () => {
+  const { root, clone } = await setupOriginAndClone('orca-git-sync-restore-')
+  try {
+    writeFileSync(join(clone, 'g.txt'), 'saved\n')
+    const hash = (await gitOut(clone, ['stash', 'create'])).trim()
+    await git(clone, ['stash', 'store', '-m', 'autostash', hash])
+    await git(clone, ['checkout', '--', 'g.txt'])
+
+    const before = await inspectGitRepo(clone)
+    assert.equal(before.autostash?.hash, hash)
+    assert.equal(before.dirtyCount, 0)
+
+    // A stash the user created by hand is never restored or dropped by the plugin.
+    writeFileSync(join(clone, 'f.txt'), 'user wip\n')
+    const userHash = (await gitOut(clone, ['stash', 'create'])).trim()
+    await git(clone, ['stash', 'store', '-m', 'my wip', userHash])
+    await git(clone, ['checkout', '--', 'f.txt'])
+    await assert.rejects(runGitAction(clone, 'stash-discard', 'origin', userHash), /no longer exist/)
+    assert.match(await gitOut(clone, ['stash', 'list']), /my wip/)
+
+    await runGitAction(clone, 'stash-restore', 'origin', hash)
+    assert.equal(readFileSync(join(clone, 'g.txt'), 'utf8').replace(/\r/g, ''), 'saved\n')
+    const after = await inspectGitRepo(clone)
+    assert.equal(after.autostash, null)
+    assert.equal(after.dirtyCount, 1)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('merge in progress: reported as conflicted and only abortable', async () => {
+  const { root, clone } = await setupOriginAndClone('orca-git-sync-abort-')
+  try {
+    await git(clone, ['checkout', '-b', 'other'])
+    writeFileSync(join(clone, 'g.txt'), 'other\n')
+    await git(clone, ['commit', '-am', 'other side'])
+    await git(clone, ['checkout', 'main'])
+    writeFileSync(join(clone, 'g.txt'), 'main\n')
+    await git(clone, ['commit', '-am', 'main side'])
+    await assert.rejects(git(clone, ['merge', 'other']))
+
+    const merging = await inspectGitRepo(clone)
+    assert.equal(merging.operation, 'merge')
+    assert.equal(merging.action, 'conflicted')
+    await assert.rejects(runGitAction(clone, 'resolve-mine', 'origin', 'g.txt'), /Finish or abort/)
+    await assert.rejects(runGitAction(clone, 'update-default', 'origin'), /merge is in progress/)
+    await assert.rejects(runGitAction(clone, 'pull', 'origin'), /merge is in progress/)
+    assert.equal((await inspectGitRepo(clone)).operation, 'merge', 'the user merge must survive')
+
+    await runGitAction(clone, 'abort-operation', 'origin')
+    const aborted = await inspectGitRepo(clone)
+    assert.equal(aborted.operation, null)
+    assert.equal(aborted.conflictedFiles.length, 0)
+
+    // Cherry-pick conflicts are detected too (their ours/theirs differ, so abort-only).
+    await assert.rejects(git(clone, ['cherry-pick', 'other']))
+    assert.equal((await inspectGitRepo(clone)).operation, 'cherry-pick')
+    await runGitAction(clone, 'abort-operation', 'origin')
+    assert.equal((await inspectGitRepo(clone)).operation, null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('update-default merges the remote default branch, aborting on conflict', async () => {
+  const { root, origin, clone } = await setupOriginAndClone('orca-git-sync-update-')
+  try {
+    await git(clone, ['checkout', '-b', 'feat'])
+    writeFileSync(join(clone, 'feat.txt'), 'feature\n')
+    await git(clone, ['add', 'feat.txt'])
+    await git(clone, ['commit', '-m', 'feature work'])
+
+    writeFileSync(join(origin, 'main.txt'), 'main\n')
+    await git(origin, ['add', 'main.txt'])
+    await git(origin, ['commit', '-m', 'main moves on'])
+    await git(clone, ['fetch'])
+
+    const behind = await inspectGitRepo(clone)
+    assert.equal(behind.defaultRef, 'origin/main')
+    assert.equal(behind.behindDefault, 1)
+
+    await assert.rejects(runGitAction(clone, 'update-default', 'origin', 'origin/other'), /changed/)
+    await runGitAction(clone, 'update-default', 'origin', 'origin/main')
+    assert.equal((await inspectGitRepo(clone)).behindDefault, 0)
+
+    // Same line changed on both sides -> merge aborted, branch left as it was.
+    writeFileSync(join(clone, 'g.txt'), 'feat-alpha\n')
+    await git(clone, ['commit', '-am', 'feat edits g'])
+    writeFileSync(join(origin, 'g.txt'), 'main-alpha\n')
+    await git(origin, ['commit', '-am', 'main edits g'])
+    await git(clone, ['fetch'])
+    const headBefore = (await gitOut(clone, ['rev-parse', 'HEAD'])).trim()
+
+    await assert.rejects(runGitAction(clone, 'update-default', 'origin'))
+    const afterConflict = await inspectGitRepo(clone)
+    assert.equal(afterConflict.operation, null)
+    assert.equal(afterConflict.conflictedFiles.length, 0)
+    assert.equal(afterConflict.behindDefault, 1)
+    assert.equal((await gitOut(clone, ['rev-parse', 'HEAD'])).trim(), headBefore)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('parsePorcelainV2 lists unmerged paths as conflicted', () => {
+  const parsed = parsePorcelainV2(
+    [
+      '# branch.oid abc',
+      '# branch.head main',
+      'u UU N... 100644 100644 100644 100644 h1 h2 h3 src/with space.ts',
+      '1 .M N... 100644 100644 100644 abc def other.ts'
+    ].join('\n')
+  )
+  assert.deepEqual(parsed.conflictedFiles, ['src/with space.ts'])
+  assert.equal(parsed.dirtyCount, 2)
+
+  const nul = parsePorcelainV2(
+    [
+      '# branch.head main',
+      'u UU N... 100644 100644 100644 100644 h1 h2 h3 café.txt',
+      '2 R. N... 100644 100644 100644 h1 h2 R100 new.txt',
+      '1 looks-like-a-record.txt',
+      ''
+    ].join('\0')
+  )
+  assert.deepEqual(nul.conflictedFiles, ['café.txt'])
+  assert.equal(nul.dirtyCount, 2, 'the origPath record after a rename is not counted')
 })

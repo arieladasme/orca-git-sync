@@ -1,5 +1,5 @@
 // Worker translations (status bar, notifications, messages) for en, es, ja, zh.
-import type { RunnableGitAction } from './protocol'
+import type { RecoveryGitAction, RunnableGitAction, SyncGitAction } from './protocol'
 
 export type Lang = 'en' | 'es' | 'ja' | 'zh'
 
@@ -27,6 +27,23 @@ export function formatRelativeTime(timestampMs: number | null, lang: Lang, nowMs
   return rtf.format(-days, 'day')
 }
 
+const SYNC_ACTIONS: ReadonlySet<RunnableGitAction> = new Set<SyncGitAction>(['fetch', 'push', 'pull', 'publish'])
+
+function isSyncAction(action: RunnableGitAction): action is SyncGitAction {
+  return SYNC_ACTIONS.has(action)
+}
+
+/** Success message for any action: sync actions mention remote/branch, recovery ones are fixed text. */
+export function actionDoneMessage(
+  lang: Lang,
+  action: RunnableGitAction,
+  remote: string,
+  branch: string | null
+): string {
+  const t = STRINGS[lang]
+  return isSyncAction(action) ? t.actionDone(action, remote, branch) : t.recoveryDone[action]
+}
+
 export type WorkerStrings = {
   never: string
   justNow: string
@@ -41,6 +58,10 @@ export type WorkerStrings = {
   fetchLabel: (remote: string) => string
   divergedLabel: (behind: number, ahead: number) => string
   busyStatus: Record<RunnableGitAction, string>
+  recoveryDone: Record<RecoveryGitAction, string>
+  conflictedLabel: (files: number) => string
+  conflictedTooltip: (repo: string, branch: string) => string
+  conflictedMsg: string
   publishTooltip: (repo: string, branch: string, remote: string) => string
   pushTooltip: (repo: string, branch: string, n: number, fetched: string) => string
   pullTooltip: (repo: string, branch: string, n: number, fetched: string) => string
@@ -49,7 +70,7 @@ export type WorkerStrings = {
   detachedTooltip: (repo: string) => string
   errorTooltip: (repo: string, branch: string, err: string) => string
   fetchTooltip: (repo: string, branch: string, fetched: string) => string
-  actionDone: (action: RunnableGitAction, remote: string, branch: string | null) => string
+  actionDone: (action: SyncGitAction, remote: string, branch: string | null) => string
   noRemoteMsg: string
   detachedMsg: string
   manualRequiredTitle: string
@@ -75,7 +96,18 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `Pull ${r} ↓${n}`,
     fetchLabel: (r) => `Fetch ${r}`,
     divergedLabel: (b, a) => `Diverged ↓${b} ↑${a}`,
-    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...' },
+    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...', 'update-default': 'Updating...', 'stash-restore': 'Restoring...', 'stash-discard': 'Discarding...', 'resolve-mine': 'Resolving...', 'resolve-incoming': 'Resolving...', 'abort-operation': 'Aborting...' },
+    recoveryDone: {
+      'update-default': 'Merged the default branch into this branch.',
+      'stash-restore': 'Stashed changes restored.',
+      'stash-discard': 'Stashed changes discarded.',
+      'resolve-mine': 'Kept your version.',
+      'resolve-incoming': 'Kept the incoming version.',
+      'abort-operation': 'Merge/rebase aborted.'
+    },
+    conflictedLabel: (n) => (n > 0 ? `Conflicts (${n})` : 'Merge/rebase in progress'),
+    conflictedTooltip: (repo, br) => `${repo} (${br}) · Resolve conflicts from the Origin Sync panel`,
+    conflictedMsg: 'Resolve the conflicts from the Origin Sync panel before syncing.',
     publishTooltip: (repo, br, r) => `${repo} (${br}) · Local branch without upstream · Click to publish to ${r}`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) to push · Last fetched ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) to pull · Last fetched ${f}`,
@@ -114,7 +146,18 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `Pull ${r} ↓${n}`,
     fetchLabel: (r) => `Fetch ${r}`,
     divergedLabel: (b, a) => `Divergido ↓${b} ↑${a}`,
-    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...' },
+    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...', 'update-default': 'Actualizando...', 'stash-restore': 'Restaurando...', 'stash-discard': 'Descartando...', 'resolve-mine': 'Resolviendo...', 'resolve-incoming': 'Resolviendo...', 'abort-operation': 'Abortando...' },
+    recoveryDone: {
+      'update-default': 'Rama principal integrada en esta rama.',
+      'stash-restore': 'Cambios guardados restaurados.',
+      'stash-discard': 'Cambios guardados descartados.',
+      'resolve-mine': 'Se mantuvo tu versión.',
+      'resolve-incoming': 'Se mantuvo la versión entrante.',
+      'abort-operation': 'Merge/rebase abortado.'
+    },
+    conflictedLabel: (n) => (n > 0 ? `Conflictos (${n})` : 'Merge/rebase en curso'),
+    conflictedTooltip: (repo, br) => `${repo} (${br}) · Resuelve los conflictos desde el panel de Origin Sync`,
+    conflictedMsg: 'Resuelve los conflictos desde el panel de Origin Sync antes de sincronizar.',
     publishTooltip: (repo, br, r) => `${repo} (${br}) · Rama local sin upstream · Clic para publicar en ${r}`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) por subir · Último fetch ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} commit(s) por bajar · Último fetch ${f}`,
@@ -153,7 +196,18 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `Pull ${r} ↓${n}`,
     fetchLabel: (r) => `Fetch ${r}`,
     divergedLabel: (b, a) => `分岐 ↓${b} ↑${a}`,
-    busyStatus: { fetch: '取得中...', push: 'プッシュ中...', pull: 'プル中...', publish: '公開中...' },
+    busyStatus: { fetch: '取得中...', push: 'プッシュ中...', pull: 'プル中...', publish: '公開中...', 'update-default': '更新中...', 'stash-restore': '復元中...', 'stash-discard': '破棄中...', 'resolve-mine': '解決中...', 'resolve-incoming': '解決中...', 'abort-operation': '中止中...' },
+    recoveryDone: {
+      'update-default': 'デフォルトブランチをこのブランチにマージしました。',
+      'stash-restore': '退避した変更を復元しました。',
+      'stash-discard': '退避した変更を破棄しました。',
+      'resolve-mine': '自分の変更を採用しました。',
+      'resolve-incoming': '取り込んだ変更を採用しました。',
+      'abort-operation': 'マージ/リベースを中止しました。'
+    },
+    conflictedLabel: (n) => (n > 0 ? `競合 (${n})` : 'マージ/リベース進行中'),
+    conflictedTooltip: (repo, br) => `${repo} (${br}) · Origin Sync パネルで競合を解決してください`,
+    conflictedMsg: '同期する前に Origin Sync パネルで競合を解決してください。',
     publishTooltip: (repo, br, r) => `${repo} (${br}) · 上流未設定 · クリックして ${r} へ公開`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · 未プッシュ ${n} 件 · 最終取得: ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · 未取得 ${n} 件 · 最終取得: ${f}`,
@@ -192,7 +246,18 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `拉取 ${r} ↓${n}`,
     fetchLabel: (r) => `获取 ${r}`,
     divergedLabel: (b, a) => `已分叉 ↓${b} ↑${a}`,
-    busyStatus: { fetch: '获取中...', push: '推送中...', pull: '拉取中...', publish: '发布中...' },
+    busyStatus: { fetch: '获取中...', push: '推送中...', pull: '拉取中...', publish: '发布中...', 'update-default': '更新中...', 'stash-restore': '恢复中...', 'stash-discard': '丢弃中...', 'resolve-mine': '解决中...', 'resolve-incoming': '解决中...', 'abort-operation': '中止中...' },
+    recoveryDone: {
+      'update-default': '已将默认分支合并到当前分支。',
+      'stash-restore': '已恢复暂存的更改。',
+      'stash-discard': '已丢弃暂存的更改。',
+      'resolve-mine': '已保留你的版本。',
+      'resolve-incoming': '已保留传入的版本。',
+      'abort-operation': '已中止合并/变基。'
+    },
+    conflictedLabel: (n) => (n > 0 ? `冲突 (${n})` : '合并/变基进行中'),
+    conflictedTooltip: (repo, br) => `${repo} (${br}) · 请在 Origin Sync 面板中解决冲突`,
+    conflictedMsg: '同步前请先在 Origin Sync 面板中解决冲突。',
     publishTooltip: (repo, br, r) => `${repo} (${br}) · 未设置上游分支 · 点击发布到 ${r}`,
     pushTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} 个提交待推送 · 上次获取: ${f}`,
     pullTooltip: (repo, br, n, f) => `${repo} (${br}) · ${n} 个提交待拉取 · 上次获取: ${f}`,

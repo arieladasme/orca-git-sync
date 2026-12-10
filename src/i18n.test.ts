@@ -35,7 +35,12 @@ test('status bar and relative times produce valid text in all 4 languages', () =
     lastFetchedAt: Date.now() - 180_000,
     lastCheckedAt: Date.now(),
     lastError: null,
-    pendingCommits: []
+    pendingCommits: [],
+    conflictedFiles: [],
+    operation: null,
+    autostash: null,
+    defaultRef: null,
+    behindDefault: 0
   }
 
   for (const lang of ['en', 'es', 'ja', 'zh'] as const) {

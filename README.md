@@ -10,6 +10,8 @@ Not affiliated with GitHub.
 
 - **Smart status bar button:** automatically adapts to the focused workspace (`Publish branch`, `Push origin ↑N`, `Pull origin ↓M`, `Diverged ↓M ↑N`, or `Fetch origin`) with a live tooltip showing when you last fetched.
 - **Inspect commits before pushing:** click any pending commit to read its full message, browse changed files with minimalist line stats (`+42 -9`), and review unified diffs with red/green line tints and inline word-level highlights.
+- **Conflict & stash recovery:** if your uncommitted changes clash with incoming ones, pick **Keep mine** or **Keep incoming** per file; the automatic stash stays listed under **Stashed changes** with **Restore** and a two-step **Discard**, so nothing is ever lost silently.
+- **Update from main:** feature branches behind the remote default branch (e.g. Orca worktrees) get a one-click `Update from origin/main ↓N` (merge, never a rewrite of published history).
 - **Multi-workspace overview:** see all open local Git workspaces with pending pushes, pulls, or unpublished branches and sync any of them in one click.
 - **Instant agent refresh:** listens to `agent.status.changed` (`done`) so commits created by your coding agents appear immediately.
 - **Theme & language aware:** follows Orca's light/dark theme (`--orca-*`) and UI language automatically — supports **English**, **Español**, **日本語**, and **中文** (with an optional override in Settings).
@@ -27,9 +29,17 @@ Read via `git status --porcelain=v2 --branch --no-optional-locks` (local, no net
 |---|---|---|
 | No upstream branch | `Publish branch` | `git push -u origin HEAD` |
 | Ahead (`+N`, `-0`) | `Push origin ↑N` | `git push` |
-| Behind (`+0`, `-M`) | `Pull origin ↓M` | `git pull --ff-only` |
+| Behind (`+0`, `-M`) | `Pull origin ↓M` | `git pull --rebase --autostash` (fast-forward; uncommitted changes are stashed and re-applied) |
 | Diverged (`+N`, `-M`) | `Diverged ↓M ↑N` | `git pull --rebase --autostash`; aborts on conflict leaving the repo untouched — **never force-pushes** |
 | Up to date (`+0`, `-0`) | `Fetch origin` | `git fetch --prune origin` |
+| Conflict markers or merge/rebase in progress | `Conflicts (N)` | Resolve per file from the panel (`checkout --ours/--theirs`), or abort a merge/rebase started elsewhere |
+
+Extra actions in the panel:
+
+| Condition | Action | Git |
+|---|---|---|
+| An autostash entry exists | `Restore` / `Discard` | `git stash pop` / `git stash drop` on that exact entry |
+| Branch behind `origin/<default>` | `Update from origin/main ↓N` | `git merge --no-edit --autostash origin/main`; aborts on conflict |
 
 ## Installation
 
