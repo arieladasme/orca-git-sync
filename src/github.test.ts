@@ -88,3 +88,19 @@ test('headBranchFromUpstream uses the remote branch name, not the local one', ()
   assert.equal(headBranchFromUpstream(null, 'origin'), null)
   assert.equal(isSafeBranchName('HEAD'), false)
 })
+
+test('pickPullRequest reports checks of an older head commit as pending', () => {
+  const pr = {
+    number: 7,
+    url: 'https://github.com/o/r/pull/7',
+    state: 'OPEN',
+    headRefOid: 'old',
+    statusCheckRollup: [run('COMPLETED', 'SUCCESS')]
+  }
+  const json = JSON.stringify([pr])
+  assert.equal(pickPullRequest(json, 'old')?.checks, 'success')
+  assert.equal(pickPullRequest(json)?.checks, 'success')
+  const stale = pickPullRequest(json, 'new')
+  assert.equal(stale?.checks, 'pending')
+  assert.equal(stale?.passed, 0)
+})

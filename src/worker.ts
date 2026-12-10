@@ -6,6 +6,7 @@ import {
   getCommitFileDiff,
   inspectCommitDetail,
   inspectGitRepo,
+  execGit,
   isLocalHost,
   resolvePrimaryAction,
   runGitAction,
@@ -324,7 +325,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     prLookups.add(key)
     let github: { pr: PullRequestInfo | null } | null
     try {
-      github = { pr: await lookupPullRequest(ws.path, head) }
+      // Local HEAD lets stale checks from the previous commit show as pending right after a push.
+      const sha = await execGit(ws.path, ['rev-parse', 'HEAD'], 5_000).then((o) => o.trim(), () => undefined)
+      github = { pr: await lookupPullRequest(ws.path, head, sha) }
       lastPrError = null
     } catch (err) {
       // Not a GitHub remote, signed out, offline...: hide the feature for this branch for a while.
@@ -471,10 +474,18 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }
       return { ok: true, message, snapshot: snapshot() }
     } catch (err) {
-      const reason = sanitizeGitError(err)
+      let reason = sanitizeGitError(err)
       busyByWorkspace.delete(workspaceId)
       lastErrorByWorkspace.set(workspaceId, reason)
       await refreshAll(workspaceId)
+      const after = states.get(workspaceId)
+      if (after?.action === 'conflicted') {
+        // The conflicts callout already explains this, localized; don't stack a raw git error on it.
+        reason = t.conflictedMsg
+        lastErrorByWorkspace.delete(workspaceId)
+        states.set(workspaceId, { ...after, lastError: null })
+        broadcast()
+      }
       if (!silent) {
         await notify(t.errorTitle(resolved), `${current.project || current.name}: ${reason}`)
       }

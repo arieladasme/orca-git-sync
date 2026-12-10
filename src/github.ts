@@ -107,25 +107,35 @@ export function parsePullRequest(json: string): PullRequestInfo {
   }
 }
 
-const PR_FIELDS = 'number,url,state,isDraft,statusCheckRollup,isCrossRepository'
+const PR_FIELDS = 'number,url,state,isDraft,statusCheckRollup,isCrossRepository,headRefOid'
 
 /**
  * Picks this branch's PR from `gh pr list` output: same-repo PRs only (a fork can reuse the
  * branch name), an open one first, otherwise the most recent merged/closed one.
+ * When the open PR's head isn't `localHeadSha` yet (GitHub hasn't caught up with a push), its
+ * checks belong to an older commit, so they are reported as pending instead.
  */
-export function pickPullRequest(json: string): PullRequestInfo | null {
-  const list = JSON.parse(json) as { state?: string; isCrossRepository?: boolean }[]
+export function pickPullRequest(json: string, localHeadSha?: string): PullRequestInfo | null {
+  const list = JSON.parse(json) as { state?: string; isCrossRepository?: boolean; headRefOid?: string }[]
   if (!Array.isArray(list)) throw new Error('Unexpected response from gh pr list.')
   const own = list.filter((pr) => pr && pr.isCrossRepository !== true)
   const chosen = own.find((pr) => pr.state === 'OPEN') ?? own[0]
-  return chosen ? parsePullRequest(JSON.stringify(chosen)) : null
+  if (!chosen) return null
+  const pr = parsePullRequest(JSON.stringify(chosen))
+  const stale =
+    pr.state === 'OPEN' && localHeadSha && chosen.headRefOid && chosen.headRefOid !== localHeadSha
+  return stale ? { ...pr, checks: 'pending', passed: 0, failed: 0, pending: 0 } : pr
 }
 
 /**
  * PR whose head is `headBranch` (the branch name on the remote, which may differ from the local
  * one), or null when there is none. Throws when gh can't tell (not GitHub, signed out, offline).
  */
-export async function lookupPullRequest(repoPath: string, headBranch: string): Promise<PullRequestInfo | null> {
+export async function lookupPullRequest(
+  repoPath: string,
+  headBranch: string,
+  localHeadSha?: string
+): Promise<PullRequestInfo | null> {
   if (!isSafeBranchName(headBranch)) return null
   const out = await execGh(repoPath, [
     'pr',
@@ -139,7 +149,7 @@ export async function lookupPullRequest(repoPath: string, headBranch: string): P
     '--json',
     PR_FIELDS
   ])
-  return pickPullRequest(out)
+  return pickPullRequest(out, localHeadSha)
 }
 
 /** Opens a pull request from `headBranch` (remote name) into `baseBranch`, filled from the commits. */

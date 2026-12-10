@@ -196,7 +196,7 @@ export function resolvePrimaryAction(action: SyncAction): RunnableGitAction | nu
   return null
 }
 
-async function execGit(cwd: string, args: string[], timeoutMs: number): Promise<string> {
+export async function execGit(cwd: string, args: string[], timeoutMs: number): Promise<string> {
   const { stdout } = await execFileAsync('git', args, {
     cwd,
     env: SAFE_GIT_ENV,
