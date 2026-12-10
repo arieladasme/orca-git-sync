@@ -1,8 +1,8 @@
-// Pruebas unitarias del parser de unified diff y resaltado intra-línea.
+// Unit tests for the unified diff parser and intra-line highlighting.
 import { assert, test } from 'orca/testing'
 import { computeInlineSegments, parseUnifiedDiff } from './diff'
 
-test('computeInlineSegments resalta exactamente el fragmento agregado dentro de una línea modificada', () => {
+test('computeInlineSegments highlights exactly the added span within a modified line', () => {
   const oldLine = `url = SapURL + "/b1s/v1/Orders?$filter=U_APKSalida eq '" + str(self.id) + "'"`
   const newLine = `url = SapURL + "/b1s/v1/Orders?$filter=U_APKSalida eq '" + str(self.id) + "' and Cancelled eq 'tNO'"`
 
@@ -18,7 +18,7 @@ test('computeInlineSegments resalta exactamente el fragmento agregado dentro de 
   ])
 })
 
-test('parseUnifiedDiff calcula números de línea old/new y empareja bloques -/+', () => {
+test('parseUnifiedDiff computes old/new line numbers and pairs -/+ blocks', () => {
   const patch = [
     'diff --git a/model.py b/model.py',
     'index 111..222 100644',

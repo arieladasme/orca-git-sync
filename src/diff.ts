@@ -1,12 +1,12 @@
-// Parser de unified diff con números de línea y resaltado intra-línea (prefijo/sufijo común).
+// Unified diff parser with line numbers and intra-line highlighting (common prefix/suffix).
 import type { DiffLine, DiffSegment } from './protocol'
 
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/
 
 /**
- * Resalta el fragmento cambiado entre una línea eliminada y una agregada usando prefijo/sufijo común.
- * Simplificación ponytail: O(n) sin dependencias; si una línea tiene múltiples cambios separados,
- * marca desde el primer carácter distinto hasta el último distinto.
+ * Highlights the changed span between a deleted and an added line using common prefix/suffix.
+ * Deliberately O(n) and dependency-free: when a line has several separate edits, it marks from the
+ * first differing character to the last one. Switch to a word-level LCS if that proves too coarse.
  */
 export function computeInlineSegments(
   oldText: string,
@@ -40,8 +40,8 @@ export function computeInlineSegments(
   const commonPrefix = oldText.slice(0, prefix)
   const commonSuffix = suffix > 0 ? oldText.slice(oldText.length - suffix) : ''
 
-  // Si casi toda la línea cambió sin coincidencia real (ningún prefijo ni sufijo útil),
-  // no enfatizar todo el renglón para no saturar visualmente.
+  // If almost the whole line changed with no meaningful prefix/suffix match,
+  // skip emphasis so the entire row isn't highlighted.
   const hasRealAnchor = commonPrefix.trim().length > 0 || commonSuffix.trim().length > 0
   if (!hasRealAnchor) {
     return {
@@ -61,7 +61,7 @@ export function computeInlineSegments(
   return { oldSegments: build(oldMid), newSegments: build(newMid) }
 }
 
-/** Convierte un patch unified de `git show` en líneas estructuradas listas para renderizar. */
+/** Converts a unified patch from `git show` into structured lines ready to render. */
 export function parseUnifiedDiff(rawPatch: string): DiffLine[] {
   const rawLines = rawPatch.split(/\r?\n/)
   const lines: DiffLine[] = []
@@ -105,7 +105,7 @@ export function parseUnifiedDiff(rawPatch: string): DiffLine[] {
       continue
     }
 
-    // Bloque contiguo de eliminaciones seguidas de adiciones: emparejar para resaltado intra-línea.
+    // Contiguous run of deletions followed by additions: pair them for intra-line highlighting.
     if (line.startsWith('-')) {
       const delBlock: { num: number; text: string }[] = []
       while (i < rawLines.length && rawLines[i].startsWith('-')) {

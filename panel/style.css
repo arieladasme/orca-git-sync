@@ -1,4 +1,4 @@
-/* Operate-mode sidebar: densidad cómoda, lista plana sin card-itus, escala base 4px, tokens nativos --orca-*. */
+/* Sidebar: comfortable density, flat list (no nested cards), 4px base scale, native --orca-* tokens. */
 :root {
   --bg: var(--orca-background, #ffffff);
   --fg: var(--orca-foreground, #1f2328);
@@ -123,7 +123,7 @@ button:disabled {
   min-height: 100vh;
 }
 
-/* Cabecera pegada arriba, sin desperdicio de altura */
+/* Sticky header, no wasted height */
 .header {
   position: sticky;
   top: 0;
@@ -163,7 +163,7 @@ button:disabled {
   color: var(--fg);
 }
 
-/* Zona del workspace activo: full-bleed sutil, sin tarjeta flotando */
+/* Active workspace zone: subtle full-bleed, no floating card */
 .active-zone {
   display: flex;
   flex-direction: column;
@@ -214,7 +214,7 @@ button:disabled {
   flex: none;
 }
 
-/* Botón principal compacto */
+/* Compact primary button */
 .btn-primary {
   display: flex;
   align-items: center;
@@ -320,7 +320,7 @@ button:disabled {
   color: var(--stat-add);
 }
 
-/* Avisos con borde completo sutil (sin side-tab) */
+/* Callouts with a subtle full border (no side tab) */
 .callout {
   display: flex;
   flex-direction: column;
@@ -349,7 +349,7 @@ button:disabled {
   font-weight: 600;
 }
 
-/* Secciones con separación rítmica (más aire arriba que abajo) */
+/* Sections with rhythmic spacing (more space above than below) */
 .section {
   display: flex;
   flex-direction: column;
@@ -448,7 +448,7 @@ button:disabled {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
-/* Inspector del commit integrado sin cajas anidadas */
+/* Inline commit inspector, no nested boxes */
 .inspector {
   display: flex;
   flex-direction: column;
@@ -482,7 +482,7 @@ button:disabled {
   color: var(--muted);
 }
 
-/* Contadores minimalistas (+215 -43 sin pills ni fondos) */
+/* Minimal counters (+215 -43, no pills or backgrounds) */
 .diff-stats {
   display: inline-flex;
   align-items: center;

@@ -1,4 +1,4 @@
-// Panel HTML de Orca Origin Sync: Operate-mode compacto, DOM seguro (createElement + textContent) e i18n (en/es/ja/zh).
+// Origin Sync HTML panel: compact layout, safe DOM (createElement + textContent), i18n (en/es/ja/zh).
 'use strict'
 
 const root = document.getElementById('app')
@@ -629,7 +629,7 @@ function renderRepoRow(ws, s, compactFetch) {
   const isBusy = busy !== null
 
   if (primary && compactFetch && primary.action === 'fetch') {
-    // En la lista "Al día" un botón ícono discreto evita repetir 10 botones idénticos con texto.
+    // In the "Up to date" list, a discreet icon button avoids repeating identical text buttons.
     const iconBtn = el('button', 'icon-btn')
     iconBtn.type = 'button'
     iconBtn.title = primary.label

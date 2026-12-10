@@ -1,4 +1,4 @@
-// Traducciones del panel HTML (en, es, ja, zh). Por defecto sigue el idioma de Orca (window.orca.locale).
+// HTML panel translations (en, es, ja, zh). Defaults to Orca's locale (window.orca.locale).
 'use strict'
 
 window.GIT_SYNC_I18N = (() => {

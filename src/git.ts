@@ -1,4 +1,4 @@
-// Operaciones Git locales sin intérprete de shell (execFile), seguras contra cuelgues e inyección.
+// Local Git operations via execFile (no shell), hardened against hangs and injection.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { promisify } from 'node:util'
@@ -26,7 +26,7 @@ const MAX_DIFF_LINES = 500
 const SAFE_REMOTE_PATTERN = /^[A-Za-z0-9._-]+$/
 const SAFE_HASH_PATTERN = /^[0-9a-f]{4,40}$/i
 
-// Variables que impiden prompts interactivos que colgarían el worker.
+// Disable interactive prompts that would hang the worker.
 const SAFE_GIT_ENV: NodeJS.ProcessEnv = {
   ...process.env,
   GIT_TERMINAL_PROMPT: '0',
@@ -70,7 +70,7 @@ export function isSafeCommitHash(hash: string | null | undefined): hash is strin
   return typeof hash === 'string' && SAFE_HASH_PATTERN.test(hash)
 }
 
-/** Limpia errores de Git redactando posibles credenciales embebidas en URLs remotas. */
+/** Cleans Git errors, redacting credentials embedded in remote URLs. */
 export function sanitizeGitError(err: unknown): string {
   const raw =
     typeof err === 'object' && err !== null && 'stderr' in err && typeof err.stderr === 'string' && err.stderr.trim()
@@ -87,11 +87,11 @@ export function sanitizeGitError(err: unknown): string {
     .slice(0, 2)
     .join(' — ')
 
-  const clean = firstMeaningful || 'Error desconocido al ejecutar Git.'
+  const clean = firstMeaningful || 'Unknown error while running Git.'
   return clean.length > 240 ? `${clean.slice(0, 237)}...` : clean
 }
 
-/** Parsea la salida de `git status --porcelain=v2 --branch`. */
+/** Parses `git status --porcelain=v2 --branch` output. */
 export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
   let oid: string | null = null
   let branch: string | null = null
@@ -148,7 +148,7 @@ export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
   return { oid, branch, upstream, ahead, behind, dirtyCount, detached }
 }
 
-/** Máquina de estados estilo GitHub Desktop. */
+/** GitHub Desktop-style sync state machine. */
 export function computeSyncAction(parsed: ParsedStatusV2, remoteName: string | null): SyncAction {
   if (parsed.detached || !parsed.branch) return 'detached'
   if (!remoteName) return 'no-remote'
@@ -217,19 +217,19 @@ async function listPendingCommits(
       const epochSec = Number(epochStr)
       commits.push({
         hash,
-        subject: subject || '(sin mensaje)',
-        author: author || 'Desconocido',
+        subject: subject || '(no message)',
+        author: author || 'Unknown',
         timestampMs: Number.isFinite(epochSec) ? epochSec * 1000 : Date.now()
       })
     }
     return commits
   } catch {
-    // Repositorio recién inicializado sin commits (HEAD aún no existe).
+    // Freshly initialized repo with no commits (HEAD does not exist yet).
     return []
   }
 }
 
-/** Inspecciona el estado local de un repositorio Git sin tocar la red. */
+/** Inspects local Git repo state without touching the network. */
 export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> {
   if (!repoPath || !existsSync(repoPath)) {
     return {
@@ -243,7 +243,7 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       detached: false,
       action: 'unsupported',
       pendingCommits: [],
-      error: 'La carpeta del workspace no existe en este equipo.'
+      error: 'Workspace folder does not exist on this machine.'
     }
   }
 
@@ -303,7 +303,7 @@ function parseStatusCode(code: string): CommitFileStatus {
   return 'U'
 }
 
-/** Parsea las salidas de `--name-status` y `--numstat` de `git show`. */
+/** Parses `--name-status` and `--numstat` output from `git show`. */
 export function parseCommitFiles(nameStatusOut: string, numstatOut: string): CommitFileChange[] {
   const statusMap = new Map<string, { status: CommitFileStatus; oldPath?: string }>()
   for (const rawLine of nameStatusOut.split(/\r?\n/)) {
@@ -328,7 +328,7 @@ export function parseCommitFiles(nameStatusOut: string, numstatOut: string): Com
     if (parts.length < 3) continue
     const addedRaw = parts[0]
     const deletedRaw = parts[1]
-    // En renames con -z desactivado git numstat puede venir como `old => new` o `{dir/old => dir/new}` o con tabs.
+    // Without -z, numstat renames may appear as `old => new`, `{dir/old => dir/new}` or tab-separated.
     const rawPath = parts.slice(2).join('\t')
     const binary = addedRaw === '-' || deletedRaw === '-'
     const added = binary ? 0 : Number(addedRaw) || 0
@@ -337,7 +337,7 @@ export function parseCommitFiles(nameStatusOut: string, numstatOut: string): Com
     let resolvedPath = rawPath
     let meta = statusMap.get(resolvedPath)
     if (!meta) {
-      // Buscar coincidencia cuando numstat usa notación de rename con `=>`.
+      // Match entries when numstat uses `=>` rename notation.
       for (const [candidate, info] of statusMap.entries()) {
         if (info.oldPath && rawPath.includes('=>') && rawPath.includes(candidate.split('/').pop() ?? '')) {
           resolvedPath = candidate
@@ -358,7 +358,7 @@ export function parseCommitFiles(nameStatusOut: string, numstatOut: string): Com
     })
   }
 
-  // Asegurar archivos que aparezcan solo en name-status (ej. cambios de modo sin líneas modificadas).
+  // Include files present only in name-status (e.g. mode changes with no line changes).
   for (const [path, meta] of statusMap.entries()) {
     if (seen.has(path)) continue
     files.push({
@@ -378,7 +378,7 @@ function trimDiffOutput(raw: string): { diff: string; lines: DiffLine[]; truncat
   const clean = raw.trimEnd()
   if (!clean) {
     return {
-      diff: '(Sin diferencias de texto o archivo binario)',
+      diff: '(No text changes or binary file)',
       lines: [],
       truncated: false
     }
@@ -390,23 +390,23 @@ function trimDiffOutput(raw: string): { diff: string; lines: DiffLine[]; truncat
   const lines = truncatedByLines ? parsed.slice(0, MAX_DIFF_LINES) : parsed
   const truncated = truncatedByChars || truncatedByLines
   return {
-    diff: truncated ? `${sliced}\n\n... [Diff truncado por tamaño]` : sliced,
+    diff: truncated ? `${sliced}\n\n... [Diff truncated due to size]` : sliced,
     lines,
     truncated
   }
 }
 
-/** Obtiene el diff de un archivo específico dentro de un commit. */
+/** Returns the diff of a single file within a commit. */
 export async function getCommitFileDiff(
   repoPath: string,
   hash: string,
   filePath: string
 ): Promise<CommitFileDiff> {
   if (!isSafeCommitHash(hash)) {
-    throw new Error('Hash de commit inválido.')
+    throw new Error('Invalid commit hash.')
   }
   if (!filePath || filePath.includes('\0')) {
-    throw new Error('Ruta de archivo inválida.')
+    throw new Error('Invalid file path.')
   }
 
   const raw = await execGit(
@@ -418,10 +418,10 @@ export async function getCommitFileDiff(
   return { filePath, diff, lines, truncated }
 }
 
-/** Obtiene mensaje completo, archivos modificados, totales y diff del primer archivo de un commit. */
+/** Returns a commit's full message, changed files, totals and the first file's diff. */
 export async function inspectCommitDetail(repoPath: string, hash: string): Promise<CommitDetail> {
   if (!isSafeCommitHash(hash)) {
-    throw new Error('Hash de commit inválido.')
+    throw new Error('Invalid commit hash.')
   }
 
   const [metaOut, nameStatusOut, numstatOut] = await Promise.all([
@@ -461,9 +461,9 @@ export async function inspectCommitDetail(repoPath: string, hash: string): Promi
 
   return {
     hash: (shortHash ?? hash).trim(),
-    subject: (subject ?? '').trim() || '(sin mensaje)',
+    subject: (subject ?? '').trim() || '(no message)',
     body: (body ?? '').trim(),
-    author: (author ?? '').trim() || 'Desconocido',
+    author: (author ?? '').trim() || 'Unknown',
     timestampMs: Number.isFinite(epochSec) && epochSec > 0 ? epochSec * 1000 : Date.now(),
     totalAdded,
     totalDeleted,
@@ -538,7 +538,7 @@ export type StatusBarView = {
   tooltip: string
 }
 
-/** Calcula la apariencia exacta del botón en la barra de estado de Orca. */
+/** Computes the exact appearance of the Orca status bar button. */
 export function buildStatusBarView(
   state: WorkspaceSyncState | null,
   nowMs = Date.now(),

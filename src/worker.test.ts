@@ -1,4 +1,4 @@
-// Pruebas del worker real con mountWorker + mockHost sobre un repo Git temporal.
+// Real worker tests using mountWorker + mockHost against a temporary Git repo.
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,7 +23,7 @@ async function git(cwd: string, args: string[]): Promise<void> {
   })
 }
 
-test('worker detecta commit pendiente, actualiza barra de estado y ejecuta push con comando', async () => {
+test('worker detects pending commit, updates status bar and pushes via command', async () => {
   const root = mkdtempSync(join(tmpdir(), 'orca-git-sync-worker-'))
   const remoteDir = join(root, 'remote.git')
   const repoDir = join(root, 'repo')
@@ -37,9 +37,9 @@ test('worker detecta commit pendiente, actualiza barra de estado y ejecuta push 
     await git(repoDir, ['commit', '-m', 'base'])
     await git(repoDir, ['push', '-u', 'origin', 'main'])
 
-    // Nuevo commit pendiente de push.
-    writeFileSync(join(repoDir, 'cambio.txt'), 'v2\n')
-    await git(repoDir, ['add', 'cambio.txt'])
+    // New commit pending push.
+    writeFileSync(join(repoDir, 'change.txt'), 'v2\n')
+    await git(repoDir, ['add', 'change.txt'])
     await git(repoDir, ['commit', '-m', 'feature listo'])
 
     const host = mockHost({
@@ -98,19 +98,19 @@ test('worker detecta commit pendiente, actualiza barra de estado y ejecuta push 
       hash: pendingHash
     })
     assert.equal(commitDetail.subject, 'feature listo')
-    assert.equal(commitDetail.files[0]?.path, 'cambio.txt')
+    assert.equal(commitDetail.files[0]?.path, 'change.txt')
     assert.equal(commitDetail.files[0]?.oldPath, null)
     const fileDiff = await worker.request('sync.getCommitFileDiff', {
       workspaceId: 'ws-1',
       hash: pendingHash,
-      filePath: 'cambio.txt'
+      filePath: 'change.txt'
     })
     assert.match(fileDiff.diff, /\+v2/)
 
     const statusCallsBefore = host.callsOf('statusBar.update') as { text?: string }[]
     assert.ok(statusCallsBefore.some((c) => c.text === 'Push origin ↑1'))
 
-    // Ejecutar comando principal (el mismo que dispara el botón en la barra de estado).
+    // Run the primary command (same one the status bar button triggers).
     const cmdResult = await worker.command('git.syncActive')
     assert.match(String(cmdResult), /Cambios subidos/i)
 
@@ -122,7 +122,7 @@ test('worker detecta commit pendiente, actualiza barra de estado y ejecuta push 
     const statusCallsAfter = host.callsOf('statusBar.update') as { text?: string }[]
     assert.equal(statusCallsAfter.at(-1)?.text, 'Fetch origin')
 
-    // Nuevo commit y evento de agente finalizado -> refresca automáticamente.
+    // New commit + agent-done event -> auto refresh.
     writeFileSync(join(repoDir, 'agente.txt'), 'v3\n')
     await git(repoDir, ['add', 'agente.txt'])
     await git(repoDir, ['commit', '-m', 'commit de agente'])
@@ -135,7 +135,7 @@ test('worker detecta commit pendiente, actualiza barra de estado y ejecuta push 
       receivedAt: Date.now()
     })
 
-    // Esperar debounce de 400ms + inspección git.
+    // Wait for the 400ms debounce + git inspection.
     await new Promise((resolve) => setTimeout(resolve, 700))
 
     const afterAgent = await worker.request('sync.getState')

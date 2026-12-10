@@ -1,4 +1,4 @@
-// Traducciones del worker (barra de estado, notificaciones y mensajes) en en, es, ja, zh.
+// Worker translations (status bar, notifications, messages) for en, es, ja, zh.
 import type { RunnableGitAction } from './protocol'
 
 export type Lang = 'en' | 'es' | 'ja' | 'zh'

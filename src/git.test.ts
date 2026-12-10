@@ -1,4 +1,4 @@
-// Pruebas unitarias y de integración real con repositorios Git temporales.
+// Unit tests plus real integration tests against temporary Git repos.
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,14 +36,14 @@ async function git(cwd: string, args: string[]): Promise<void> {
   })
 }
 
-test('parsePorcelainV2 extrae rama, upstream, ahead/behind y archivos modificados', () => {
+test('parsePorcelainV2 extracts branch, upstream, ahead/behind and modified files', () => {
   const sample = [
     '# branch.oid 1234567890abcdef',
     '# branch.head main',
     '# branch.upstream origin/main',
     '# branch.ab +3 -1',
     '1 .M N... 100644 100644 100644 abc def src/a.ts',
-    '? nuevo.txt'
+    '? new.txt'
   ].join('\n')
 
   const parsed = parsePorcelainV2(sample)
@@ -56,7 +56,7 @@ test('parsePorcelainV2 extrae rama, upstream, ahead/behind y archivos modificado
   assert.equal(computeSyncAction(parsed, 'origin'), 'diverged')
 })
 
-test('computeSyncAction cubre máquina de estados estilo GitHub Desktop', () => {
+test('computeSyncAction covers the GitHub Desktop-style state machine', () => {
   const base = { oid: 'abc', branch: 'feat/sync', upstream: 'origin/feat/sync', ahead: 0, behind: 0, dirtyCount: 0, detached: false }
   assert.equal(computeSyncAction(base, 'origin'), 'fetch')
   assert.equal(computeSyncAction({ ...base, ahead: 2 }, 'origin'), 'push')
@@ -67,7 +67,7 @@ test('computeSyncAction cubre máquina de estados estilo GitHub Desktop', () => 
   assert.equal(computeSyncAction({ ...base, detached: true, branch: null }, 'origin'), 'detached')
 })
 
-test('sanitizeGitError redacta credenciales embebidas en URLs remotas y valida nombres de remoto', () => {
+test('sanitizeGitError redacts credentials in remote URLs and validates remote names', () => {
   const err = { stderr: 'fatal: unable to access https://usuario:supersecreto@github.com/org/repo.git/: 403' }
   const clean = sanitizeGitError(err)
   assert.ok(!clean.includes('supersecreto'))
@@ -80,7 +80,7 @@ test('sanitizeGitError redacta credenciales embebidas en URLs remotas y valida n
   assert.equal(isSafeRemoteName('bad name'), false)
 })
 
-test('buildStatusBarView refleja texto, ícono y tono según estado', () => {
+test('buildStatusBarView reflects text, icon and tone per state', () => {
   const base = {
     workspaceId: 'w1',
     name: 'mi-repo',
@@ -115,7 +115,7 @@ test('buildStatusBarView refleja texto, ícono y tono según estado', () => {
   assert.equal(divergedView.tone, 'danger')
 })
 
-test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', async () => {
+test('full real Git flow: publish -> push -> fetch -> pull -> diverged', async () => {
   const root = mkdtempSync(join(tmpdir(), 'orca-git-sync-test-'))
   const remoteDir = join(root, 'remote.git')
   const cloneA = join(root, 'clone-a')
@@ -126,25 +126,25 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
     await git(root, ['init', '-b', 'main', cloneA])
     await git(cloneA, ['remote', 'add', 'origin', remoteDir])
 
-    writeFileSync(join(cloneA, 'README.md'), 'hola\n')
+    writeFileSync(join(cloneA, 'README.md'), 'hello\n')
     await git(cloneA, ['add', 'README.md'])
-    await git(cloneA, ['commit', '-m', 'commit inicial'])
+    await git(cloneA, ['commit', '-m', 'initial commit'])
 
-    // 1. Rama nueva sin upstream -> publish
+    // 1. New branch without upstream -> publish
     const beforePublish = await inspectGitRepo(cloneA)
     assert.equal(beforePublish.action, 'publish')
     assert.equal(beforePublish.pendingCommits.length, 1)
-    assert.equal(beforePublish.pendingCommits[0]?.subject, 'commit inicial')
+    assert.equal(beforePublish.pendingCommits[0]?.subject, 'initial commit')
 
     await runGitAction(cloneA, 'publish', beforePublish.remoteName)
     const afterPublish = await inspectGitRepo(cloneA)
     assert.equal(afterPublish.action, 'fetch')
     assert.equal(afterPublish.ahead, 0)
 
-    // 2. Nuevo commit local -> push
+    // 2. New local commit -> push
     writeFileSync(join(cloneA, 'a.txt'), 'uno\n')
     await git(cloneA, ['add', 'a.txt'])
-    await git(cloneA, ['commit', '-m', 'segundo commit'])
+    await git(cloneA, ['commit', '-m', 'second commit'])
 
     const beforePush = await inspectGitRepo(cloneA)
     assert.equal(beforePush.action, 'push')
@@ -152,11 +152,11 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
     await runGitAction(cloneA, 'push', beforePush.remoteName)
     assert.equal((await inspectGitRepo(cloneA)).action, 'fetch')
 
-    // 3. Cambio en otro clon -> fetch + pull en cloneA
+    // 3. Change in another clone -> fetch + pull in cloneA
     await git(root, ['clone', remoteDir, cloneB])
-    writeFileSync(join(cloneB, 'b.txt'), 'remoto\n')
+    writeFileSync(join(cloneB, 'b.txt'), 'remote\n')
     await git(cloneB, ['add', 'b.txt'])
-    await git(cloneB, ['commit', '-m', 'cambio remoto'])
+    await git(cloneB, ['commit', '-m', 'remote change'])
     await git(cloneB, ['push'])
 
     await runGitAction(cloneA, 'fetch', 'origin')
@@ -169,14 +169,14 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
     assert.equal(afterPull.action, 'fetch')
     assert.equal(afterPull.behind, 0)
 
-    // 4. Divergencia -> detecta 'diverged'
+    // 4. Divergence -> detects 'diverged'
     writeFileSync(join(cloneA, 'local-div.txt'), 'a\n')
     await git(cloneA, ['add', 'local-div.txt'])
-    await git(cloneA, ['commit', '-m', 'commit local divergente'])
+    await git(cloneA, ['commit', '-m', 'diverging local commit'])
 
-    writeFileSync(join(cloneB, 'remoto-div.txt'), 'b\n')
-    await git(cloneB, ['add', 'remoto-div.txt'])
-    await git(cloneB, ['commit', '-m', 'commit remoto divergente'])
+    writeFileSync(join(cloneB, 'remote-div.txt'), 'b\n')
+    await git(cloneB, ['add', 'remote-div.txt'])
+    await git(cloneB, ['commit', '-m', 'diverging remote commit'])
     await git(cloneB, ['push'])
 
     await runGitAction(cloneA, 'fetch', 'origin')
@@ -186,11 +186,11 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
     assert.equal(diverged.behind, 1)
     assert.equal(resolvePrimaryAction(diverged.action), 'pull')
 
-    // 5. Inspección de detalle de commit y diff por archivo
+    // 5. Commit detail and per-file diff inspection
     const commitHash = diverged.pendingCommits[0]?.hash
     assert.ok(commitHash && isSafeCommitHash(commitHash))
     const detail = await inspectCommitDetail(cloneA, commitHash)
-    assert.equal(detail.subject, 'commit local divergente')
+    assert.equal(detail.subject, 'diverging local commit')
     assert.equal(detail.files.length, 1)
     assert.equal(detail.files[0]?.path, 'local-div.txt')
     assert.equal(detail.files[0]?.status, 'A')
@@ -213,7 +213,7 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
     await git(cloneA, ['add', 'clash.txt'])
     await git(cloneA, ['commit', '-m', 'local conflict'])
     await git(cloneB, ['pull'])
-    writeFileSync(join(cloneB, 'clash.txt'), 'remoto\n')
+    writeFileSync(join(cloneB, 'clash.txt'), 'remote\n')
     await git(cloneB, ['add', 'clash.txt'])
     await git(cloneB, ['commit', '-m', 'remote conflict'])
     await git(cloneB, ['push'])
@@ -226,7 +226,7 @@ test('flujo Git real completo: publish -> push -> fetch -> pull -> diverged', as
   }
 })
 
-test('parseCommitFiles y isSafeCommitHash validan stats y seguridad del hash', () => {
+test('parseCommitFiles and isSafeCommitHash validate stats and hash safety', () => {
   const files = parseCommitFiles(
     'M\tsrc/app.ts\nA\tsrc/new.ts\nD\told.txt\n',
     '10\t3\tsrc/app.ts\n25\t0\tsrc/new.ts\n-\t-\timg.png\n'
@@ -248,15 +248,15 @@ test('pull with uncommitted changes: clean autostash or reported conflict', asyn
 
   try {
     await git(root, ['init', '-b', 'main', origin])
-    writeFileSync(join(origin, 'f.txt'), 'uno\ndos\ntres\ncuatro\ncinco\n')
+    writeFileSync(join(origin, 'f.txt'), 'one\ntwo\nthree\nfour\nfive\n')
     await git(origin, ['add', 'f.txt'])
     await git(origin, ['commit', '-m', 'base'])
     await git(root, ['clone', origin, clone])
 
     // 1. GitHub Desktop "Stash changes and continue" case: same file, different lines
-    writeFileSync(join(origin, 'f.txt'), 'UNO\ndos\ntres\ncuatro\ncinco\n')
+    writeFileSync(join(origin, 'f.txt'), 'ONE\ntwo\nthree\nfour\nfive\n')
     await git(origin, ['commit', '-am', 'remote line 1'])
-    writeFileSync(join(clone, 'f.txt'), 'uno\ndos\ntres\ncuatro\nCINCO\n')
+    writeFileSync(join(clone, 'f.txt'), 'one\ntwo\nthree\nfour\nFIVE\n')
     await git(clone, ['fetch'])
     await runGitAction(clone, 'pull', 'origin')
     const clean = await inspectGitRepo(clone)
@@ -264,7 +264,7 @@ test('pull with uncommitted changes: clean autostash or reported conflict', asyn
     assert.equal(clean.dirtyCount, 1)
 
     // 2. Same line: pull lands, but the conflict is reported and the stash kept as backup
-    writeFileSync(join(origin, 'f.txt'), 'UNO\ndos\ntres\ncuatro\nremote\n')
+    writeFileSync(join(origin, 'f.txt'), 'ONE\ntwo\nthree\nfour\nremote\n')
     await git(origin, ['commit', '-am', 'remote line 5'])
     await git(clone, ['fetch'])
     await assert.rejects(runGitAction(clone, 'pull', 'origin'), /conflict in: f\.txt/)

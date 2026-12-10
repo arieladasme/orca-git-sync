@@ -1,4 +1,4 @@
-// Worker principal de Orca Origin Sync: controla barra de estado, polling liviano, eventos y acciones Git.
+// Origin Sync worker: status bar, lightweight polling, Orca events and Git actions.
 import { basename } from 'node:path'
 import type { Disposable, OrcaWorkerApi } from 'orca/worker'
 import {
@@ -110,7 +110,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         tooltip: view.tooltip
       })
     } catch {
-      // Puede omitirse fuera de escritorio o en pruebas sin barra de estado.
+      // May be unavailable outside desktop or in tests without a status bar.
     }
   }
 
@@ -207,11 +207,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
           if (proj.id && proj.name) projectsById.set(proj.id, proj.name)
         }
       } catch {
-        // Si project.list falla o no está disponible, resolveProjectName usa ws.project o basename(path).
+        // If project.list fails or is unavailable, resolveProjectName falls back to ws.project or basename(path).
       }
     }
 
-    // Sincronizar contexto activo si aún no tenemos ID.
+    // Sync active context if we don't have an ID yet.
     if (!activeWorkspaceId) {
       try {
         const ctx = await orca.host.call('workspace.readContext')
@@ -224,7 +224,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
           if (match) activeWorkspaceId = match.id
         }
       } catch {
-        // Sin workspace enfocado aún.
+        // No focused workspace yet.
       }
     }
 
@@ -240,8 +240,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       ? listed.filter((w) => w.id === onlyWorkspaceId)
       : listed
 
-    // Simplificación ponytail: escaneo paralelo simple de los workspaces listados (típicamente <20).
-    // Si creciera a >50 workspaces, limitar concurrencia con una cola de 6 workers.
+    // Unbounded parallel scan of listed workspaces (typically <20).
+    // If this grows past ~50, cap concurrency with a small worker queue.
     await Promise.all(
       targets.map(async (ws) => {
         const next = await inspectWorkspace(ws, projectsById)
@@ -257,7 +257,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     try {
       await orca.host.call('notifications.show', { title, body })
     } catch {
-      // Notificaciones son informativas; nunca deben romper la acción Git.
+      // Notifications are best-effort; they must never fail the Git action.
     }
   }
 
@@ -388,7 +388,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (typeof autoFetchTimer.unref === 'function') autoFetchTimer.unref()
   }
 
-  // Registro de handlers del panel.
+  // Panel request handlers.
   disposables.push(
     orca.panels.handle('sync.getState', async (input) => {
       if (input && typeof input.locale === 'string' && input.locale.trim()) {
@@ -423,20 +423,20 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         current = states.get(workspaceId)
       }
       if (!current || !current.supported || !current.isGitRepo) {
-        throw new Error('Workspace no disponible para inspeccionar commits.')
+        throw new Error('Workspace unavailable for commit inspection.')
       }
       return inspectCommitDetail(current.path, hash)
     }),
     orca.panels.handle('sync.getCommitFileDiff', async ({ workspaceId, hash, filePath }) => {
       const current = states.get(workspaceId)
       if (!current || !current.supported || !current.isGitRepo) {
-        throw new Error('Workspace no disponible para leer diffs.')
+        throw new Error('Workspace unavailable for reading diffs.')
       }
       return getCommitFileDiff(current.path, hash, filePath)
     })
   )
 
-  // Registro de comandos (incluye clic del botón en la barra de estado).
+  // Commands (including the status bar button click).
   disposables.push(
     orca.commands.register('git.syncActive', async () => {
       if (!activeWorkspaceId) {
@@ -460,7 +460,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     })
   )
 
-  // Suscripción a eventos de Orca.
+  // Orca event subscriptions.
   disposables.push(
     orca.events.on('workspace.changed', async ({ context }) => {
       activeWorkspaceId = context?.workspaceId ?? null

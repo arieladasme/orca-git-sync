@@ -1,9 +1,9 @@
-// Pruebas de detección de idioma y traducciones en en, es, ja, zh.
+// Language detection and translation tests for en, es, ja, zh.
 import { assert, test } from 'orca/testing'
 import { buildStatusBarView } from './git'
 import { formatRelativeTime, resolveLang, STRINGS } from './i18n'
 
-test('resolveLang respeta idioma de Orca en modo auto y override explícito', () => {
+test('resolveLang follows Orca locale in auto mode and honors explicit override', () => {
   assert.equal(resolveLang('auto', 'es-CL'), 'es')
   assert.equal(resolveLang('auto', 'en-US'), 'en')
   assert.equal(resolveLang('auto', 'ja-JP'), 'ja')
@@ -14,7 +14,7 @@ test('resolveLang respeta idioma de Orca en modo auto y override explícito', ()
   assert.equal(resolveLang('zh', 'en-US'), 'zh')
 })
 
-test('barra de estado y tiempos relativos producen textos válidos en los 4 idiomas', () => {
+test('status bar and relative times produce valid text in all 4 languages', () => {
   const sample = {
     workspaceId: 'w1',
     name: 'main',

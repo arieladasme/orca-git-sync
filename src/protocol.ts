@@ -1,4 +1,4 @@
-// Contrato tipado compartido entre el worker (src/worker.ts) y el panel (src/panel.tsx).
+// Typed contract shared between the worker (src/worker.ts) and the panel (panel/app.js).
 
 export type RunnableGitAction = 'fetch' | 'push' | 'pull' | 'publish'
 
@@ -105,17 +105,17 @@ export type RunActionOutput = {
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Devuelve el estado actual de sincronización del workspace activo y los demás repos locales. */
+    /** Returns the current sync state of the active workspace and other local repos. */
     'sync.getState': { input?: { locale?: string }; output: SyncSnapshot }
-    /** Re-escanea estado Git local (sin red) de uno o todos los workspaces. */
+    /** Re-scans local Git state (no network) for one or all workspaces. */
     'sync.refresh': { input?: { workspaceId?: string }; output: SyncSnapshot }
-    /** Ejecuta la acción principal o una acción Git puntual (fetch, push, pull, publish). */
+    /** Runs the primary action or a specific Git action (fetch, push, pull, publish). */
     'sync.runAction': { input: RunActionInput; output: RunActionOutput }
-    /** Limpia el último mensaje de error de un workspace. */
+    /** Clears a workspace's last error message. */
     'sync.clearError': { input: { workspaceId: string }; output: SyncSnapshot }
-    /** Devuelve mensaje completo, archivos cambiados y diff del primer archivo de un commit. */
+    /** Returns a commit's full message, changed files and the first file's diff. */
     'sync.getCommitDetail': { input: { workspaceId: string; hash: string }; output: CommitDetail }
-    /** Devuelve el diff puntual de un archivo dentro de un commit. */
+    /** Returns the diff of a single file within a commit. */
     'sync.getCommitFileDiff': {
       input: { workspaceId: string; hash: string; filePath: string }
       output: CommitFileDiff
@@ -123,7 +123,7 @@ declare module 'orca' {
   }
 
   interface PluginPanelEvents {
-    /** Publicado a todos los paneles abiertos cada vez que cambia el estado de sincronización. */
+    /** Broadcast to all open panels whenever sync state changes. */
     'sync.updated': SyncSnapshot
   }
 }
