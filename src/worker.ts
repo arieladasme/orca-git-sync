@@ -11,9 +11,11 @@ import {
   runGitAction,
   sanitizeGitError
 } from './git'
+import { headBranchFromUpstream, isGhAvailable, lookupPullRequest } from './github'
 import { actionDoneMessage, resolveLang, STRINGS, type Lang } from './i18n'
 import type {
   RunnableGitAction,
+  PullRequestInfo,
   SyncSnapshot,
   WorkspaceSyncState
 } from './protocol'
@@ -23,6 +25,14 @@ const STORAGE_LAST_FETCHED = 'lastFetchedByPath'
 const LOCAL_POLL_MS = 15_000
 const AGENT_DONE_DEBOUNCE_MS = 400
 // Actions that change history worth a desktop notification; quick local fixes show panel feedback only.
+// PR lookups hit the network through gh: cache per branch, poll faster only while CI runs.
+const PR_TTL_MS = 60_000
+const PR_PENDING_TTL_MS = 20_000
+// gh failing (not GitHub, signed out, offline) rarely fixes itself quickly: back off.
+const PR_ERROR_TTL_MS = 5 * 60_000
+// Entries for branches not looked at in this long are dropped.
+const PR_CACHE_MAX_AGE_MS = 30 * 60_000
+const PR_REFRESH_AFTER: ReadonlySet<RunnableGitAction> = new Set(['push', 'publish', 'pull', 'create-pr'])
 const NOTIFY_ON_SUCCESS: ReadonlySet<RunnableGitAction> = new Set(['push', 'pull', 'publish', 'update-default'])
 
 type HostWorkspace = {
@@ -44,6 +54,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const busyByWorkspace = new Map<string, RunnableGitAction>()
   const lastErrorByWorkspace = new Map<string, string>()
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  // Keyed by `${path}\0${branch}`; value null = gh could not resolve this repo (hide the feature).
+  const prCache = new Map<string, { github: { pr: PullRequestInfo | null } | null; checkedAt: number }>()
+  const prLookups = new Set<string>()
+  // Forced refreshes requested while a lookup was in flight; re-run once it finishes.
+  const prForceQueued = new Set<string>()
+  let lastPrError: string | null = null
+  let pullRequestsEnabled = true
 
   let activeWorkspaceId: string | null = null
   let lastFetchedByPath: Record<string, number> = {}
@@ -167,7 +184,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         operation: null,
         autostash: null,
         defaultRef: null,
-        behindDefault: 0
+        behindDefault: 0,
+        aheadOfDefault: 0,
+        github: null
       }
     }
 
@@ -197,7 +216,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       operation: inspected.operation,
       autostash: inspected.autostash,
       defaultRef: inspected.defaultRef,
-      behindDefault: inspected.behindDefault
+      behindDefault: inspected.behindDefault,
+      aheadOfDefault: inspected.aheadOfDefault,
+      github:
+        pullRequestsEnabled && inspected.branch
+          ? (prCache.get(prKey(ws.path, inspected.branch))?.github ?? null)
+          : null
     }
   }
 
@@ -262,7 +286,80 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     )
 
     broadcast()
+    if (activeWorkspaceId) void refreshPullRequest(activeWorkspaceId)
     return snapshot()
+  }
+
+  function prKey(path: string, branch: string): string {
+    return `${path}\0${branch}`
+  }
+
+  /** Looks up the active branch's PR in the background (TTL-cached) and broadcasts the result. */
+  async function refreshPullRequest(workspaceId: string, force = false): Promise<void> {
+    const ws = states.get(workspaceId)
+    if (!ws || !ws.supported || !ws.isGitRepo || !ws.branch) return
+
+    // Setting first, so turning it off hides the PR right away.
+    const { pullRequests } = await readSettings()
+    const head = headBranchFromUpstream(ws.upstream, ws.remoteName)
+    if (!pullRequests || !head || !(await isGhAvailable())) {
+      applyPullRequest(workspaceId, ws.branch, null)
+      return
+    }
+
+    const key = prKey(ws.path, ws.branch)
+    if (prLookups.has(key)) {
+      if (force) prForceQueued.add(key)
+      return
+    }
+    const cached = prCache.get(key)
+    const ttl =
+      cached?.github === null
+        ? PR_ERROR_TTL_MS
+        : cached?.github?.pr?.checks === 'pending'
+          ? PR_PENDING_TTL_MS
+          : PR_TTL_MS
+    if (!force && cached && Date.now() - cached.checkedAt < ttl) return
+
+    prLookups.add(key)
+    let github: { pr: PullRequestInfo | null } | null
+    try {
+      github = { pr: await lookupPullRequest(ws.path, head) }
+      lastPrError = null
+    } catch (err) {
+      // Not a GitHub remote, signed out, offline...: hide the feature for this branch for a while.
+      const reason = sanitizeGitError(err)
+      if (reason !== lastPrError) orca.log(`PR lookup skipped for ${ws.branch}: ${reason}`)
+      lastPrError = reason
+      github = null
+    } finally {
+      prLookups.delete(key)
+    }
+    prunePrCache()
+    prCache.set(key, { github, checkedAt: Date.now() })
+    applyPullRequest(workspaceId, ws.branch, github)
+
+    if (prForceQueued.delete(key)) void refreshPullRequest(workspaceId, true)
+  }
+
+  function prunePrCache(): void {
+    const cutoff = Date.now() - PR_CACHE_MAX_AGE_MS
+    for (const [key, entry] of prCache) {
+      if (entry.checkedAt < cutoff) prCache.delete(key)
+    }
+  }
+
+  function applyPullRequest(
+    workspaceId: string,
+    branch: string,
+    github: { pr: PullRequestInfo | null } | null
+  ): void {
+    const current = states.get(workspaceId)
+    // The branch may have changed while gh was running; drop stale answers.
+    if (!current || current.branch !== branch) return
+    if (JSON.stringify(current.github) === JSON.stringify(github)) return
+    states.set(workspaceId, { ...current, github })
+    broadcast()
   }
 
   async function notify(title: string, body: string): Promise<void> {
@@ -276,25 +373,29 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   async function readSettings(): Promise<{
     autoFetchMinutes: number
     notifyOnSuccess: boolean
+    pullRequests: boolean
     language: 'auto' | 'en' | 'es' | 'ja' | 'zh'
   }> {
     try {
       const raw = await orca.settings.get()
       const mins = typeof raw.autoFetchMinutes === 'number' ? raw.autoFetchMinutes : 5
       const notifySuccess = typeof raw.notifyOnSuccess === 'boolean' ? raw.notifyOnSuccess : true
+      const pullRequests = typeof raw.pullRequests === 'boolean' ? raw.pullRequests : true
       const rawLang = raw.language
       const language =
         rawLang === 'en' || rawLang === 'es' || rawLang === 'ja' || rawLang === 'zh'
           ? rawLang
           : 'auto'
       languageSetting = language
+      pullRequestsEnabled = pullRequests
       return {
         autoFetchMinutes: Math.max(0, Math.min(60, Math.floor(mins))),
         notifyOnSuccess: notifySuccess,
+        pullRequests,
         language
       }
     } catch {
-      return { autoFetchMinutes: 5, notifyOnSuccess: true, language: 'auto' }
+      return { autoFetchMinutes: 5, notifyOnSuccess: true, pullRequests: true, language: 'auto' }
     }
   }
 
@@ -354,6 +455,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       busyByWorkspace.delete(workspaceId)
       await refreshAll(workspaceId)
 
+      if (PR_REFRESH_AFTER.has(resolved)) void refreshPullRequest(workspaceId, true)
       const updated = states.get(workspaceId)
       const message = actionDoneMessage(
         currentLang(),

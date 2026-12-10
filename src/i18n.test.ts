@@ -40,7 +40,9 @@ test('status bar and relative times produce valid text in all 4 languages', () =
     operation: null,
     autostash: null,
     defaultRef: null,
-    behindDefault: 0
+    behindDefault: 0,
+    aheadOfDefault: 0,
+    github: null
   }
 
   for (const lang of ['en', 'es', 'ja', 'zh'] as const) {

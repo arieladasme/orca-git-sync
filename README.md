@@ -12,6 +12,7 @@ Not affiliated with GitHub.
 - **Inspect commits before pushing:** click any pending commit to read its full message, browse changed files with minimalist line stats (`+42 -9`), and review unified diffs with red/green line tints and inline word-level highlights.
 - **Conflict & stash recovery:** if your uncommitted changes clash with incoming ones, pick **Keep mine** or **Keep incoming** per file; the automatic stash stays listed under **Stashed changes** with **Restore** and a two-step **Discard**, so nothing is ever lost silently.
 - **Update from main:** feature branches behind the remote default branch (e.g. Orca worktrees) get a one-click `Update from origin/main ↓N` (merge, never a rewrite of published history).
+- **Pull requests & CI checks:** the active branch shows its GitHub pull request (`PR #128 · Open ✗ ✓5 ✗1 ●2`, click to open it) or a **Create pull request** button once the branch is published and has commits of its own. Other repos show a ✓/✗/● badge. Uses the [GitHub CLI](https://cli.github.com/) (`gh`) when installed and signed in, with gh's active account for that host; hidden otherwise, and can be turned off in Settings. PRs from forks that reuse the branch name are ignored.
 - **Multi-workspace overview:** see all open local Git workspaces with pending pushes, pulls, or unpublished branches and sync any of them in one click.
 - **Instant agent refresh:** listens to `agent.status.changed` (`done`) so commits created by your coding agents appear immediately.
 - **Theme & language aware:** follows Orca's light/dark theme (`--orca-*`) and UI language automatically — supports **English**, **Español**, **日本語**, and **中文** (with an optional override in Settings).
@@ -40,6 +41,8 @@ Extra actions in the panel:
 |---|---|---|
 | An autostash entry exists | `Restore` / `Discard` | `git stash pop` / `git stash drop` on that exact entry |
 | Branch behind `origin/<default>` | `Update from origin/main ↓N` | `git merge --no-edit --autostash origin/main`; aborts on conflict |
+| Published branch, nothing to push, commits ahead of default, no PR | `Create pull request` | `gh pr create --fill --head <branch> --base <default>` |
+| Branch has a PR | `PR #N · state · checks` | `gh pr list --head <branch> --state all --json …` (cached 60 s, 20 s while checks run, 5 min after a gh error; active workspace only) |
 
 ## Installation
 

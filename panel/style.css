@@ -824,3 +824,63 @@ button:disabled {
 .conflict-row .callout-actions {
   flex: none;
 }
+
+/* Pull request row: one flat clickable line, state + CI verdict */
+.pr-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.pr-row:hover {
+  background: var(--hover);
+}
+
+.pr-number {
+  font-weight: 600;
+}
+
+.pr-state {
+  color: var(--muted);
+}
+
+.pr-merged {
+  color: var(--primary);
+}
+
+.pr-counts {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.checks {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.repo-name .checks {
+  margin-left: 6px;
+}
+
+.checks-success {
+  color: var(--stat-add);
+}
+
+.checks-failure {
+  color: var(--stat-del);
+}
+
+.checks-pending {
+  color: var(--warn);
+}

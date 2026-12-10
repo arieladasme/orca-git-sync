@@ -43,7 +43,7 @@ test('worker detects pending commit, updates status bar and pushes via command',
     await git(repoDir, ['commit', '-m', 'feature listo'])
 
     const host = mockHost({
-      settings: { autoFetchMinutes: 0, notifyOnSuccess: true },
+      settings: { autoFetchMinutes: 0, notifyOnSuccess: true, pullRequests: false },
       results: {
         'workspace.list': {
           workspaces: [

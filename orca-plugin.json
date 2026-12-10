@@ -115,6 +115,13 @@
         "description": "Show a desktop notification in Orca when a sync operation finishes.",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "pullRequests",
+        "title": "GitHub pull requests",
+        "description": "Show the current branch's pull request and CI checks, and offer to create one. Uses the GitHub CLI (gh) when it is installed and signed in.",
+        "type": "boolean",
+        "default": true
       }
     ]
   },

@@ -541,6 +541,53 @@ function renderAutostash(ws, lang, s) {
   return callout
 }
 
+const CHECK_GLYPH = { success: '✓', failure: '✗', pending: '●' }
+
+function checksBadge(pr, s) {
+  if (pr.checks === 'none') return null
+  const badge = el('span', `checks checks-${pr.checks}`, CHECK_GLYPH[pr.checks])
+  badge.title = s.checksTooltip(pr.passed, pr.failed, pr.pending)
+  return badge
+}
+
+/** Existing PR (opens on GitHub) or, for a published branch with its own commits, "Create". */
+function renderPullRequest(ws, s) {
+  if (!ws.github) return null
+  const pr = ws.github.pr
+  const frag = document.createDocumentFragment()
+  if (pr) {
+    const btn = el('button', 'pr-row')
+    btn.type = 'button'
+    btn.title = s.prOpenTooltip
+    btn.appendChild(el('span', 'pr-number', s.prLabel(pr.number)))
+    const stateKey = pr.state === 'OPEN' && pr.isDraft ? 'DRAFT' : pr.state
+    btn.appendChild(el('span', `pr-state pr-${stateKey.toLowerCase()}`, s.prState[stateKey]))
+    const badge = checksBadge(pr, s)
+    if (badge) {
+      btn.appendChild(badge)
+      const counts = [pr.passed && `✓${pr.passed}`, pr.failed && `✗${pr.failed}`, pr.pending && `●${pr.pending}`]
+      btn.appendChild(el('span', 'pr-counts', counts.filter(Boolean).join(' ')))
+    }
+    // openExternal needs this click as its user gesture; Orca asks once per host.
+    btn.addEventListener('click', () => {
+      if (window.orca.shell) window.orca.shell.openExternal(pr.url).catch(() => {})
+    })
+    frag.appendChild(btn)
+  }
+  // Merged/closed PRs stay visible, but new work on the branch can still get a new PR.
+  const canCreate =
+    (!pr || pr.state !== 'OPEN') &&
+    ws.upstream &&
+    ws.ahead === 0 &&
+    ws.aheadOfDefault > 0 &&
+    ws.defaultRef &&
+    ws.action !== 'conflicted'
+  if (canCreate) {
+    frag.appendChild(actionButton(ws, s, 'create-pr', s.createPr, { icon: 'upload', target: ws.defaultRef }))
+  }
+  return frag.childNodes.length > 0 ? frag : null
+}
+
 function renderActiveSection(ws, lang, s) {
   const frag = document.createDocumentFragment()
   const title = formatRepoTitle(ws)
@@ -649,6 +696,9 @@ function renderActiveSection(ws, lang, s) {
   }
   zone.appendChild(subRow)
 
+  const prNode = renderPullRequest(ws, s)
+  if (prNode) zone.appendChild(prNode)
+
   if (ws.autostash && ws.action !== 'conflicted') {
     zone.appendChild(renderAutostash(ws, lang, s))
   }
@@ -718,7 +768,10 @@ function renderActiveSection(ws, lang, s) {
 function renderRepoRow(ws, s, compactFetch) {
   const row = el('div', 'repo-row')
   const info = el('div', 'repo-info')
-  info.appendChild(el('span', 'repo-name', formatRepoTitle(ws)))
+  const name = el('span', 'repo-name', formatRepoTitle(ws))
+  const rowBadge = ws.github && ws.github.pr ? checksBadge(ws.github.pr, s) : null
+  if (rowBadge) name.appendChild(rowBadge)
+  info.appendChild(name)
   const branchText = ws.branch || s.detachedHead
   const sub = ws.dirtyCount > 0 ? `${branchText} · ${s.uncommitted(ws.dirtyCount)}` : branchText
   info.appendChild(el('span', 'repo-sub', sub))

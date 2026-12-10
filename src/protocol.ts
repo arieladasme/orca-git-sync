@@ -10,10 +10,24 @@ export type RecoveryGitAction =
   | 'resolve-mine'
   | 'resolve-incoming'
   | 'abort-operation'
+  | 'create-pr'
 
 export type RunnableGitAction = SyncGitAction | RecoveryGitAction
 
 export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+
+export type PullRequestChecks = 'none' | 'pending' | 'success' | 'failure'
+
+export type PullRequestInfo = {
+  number: number
+  url: string
+  state: 'OPEN' | 'MERGED' | 'CLOSED'
+  isDraft: boolean
+  checks: PullRequestChecks
+  passed: number
+  failed: number
+  pending: number
+}
 
 export type StashEntry = {
   hash: string
@@ -112,6 +126,13 @@ export type WorkspaceSyncState = {
   defaultRef: string | null
   /** Commits on `defaultRef` missing from HEAD (0 when tracking it). */
   behindDefault: number
+  /** Commits on HEAD missing from `defaultRef` (0 when tracking it): there is something to PR. */
+  aheadOfDefault: number
+  /**
+   * GitHub pull request for the current branch, via `gh`. `null` = unknown or unavailable (hide);
+   * `{ pr: null }` = GitHub repo with no PR for this branch yet (offer to create one).
+   */
+  github: { pr: PullRequestInfo | null } | null
 }
 
 export type SyncSnapshot = {
@@ -124,7 +145,7 @@ export type SyncSnapshot = {
 export type RunActionInput = {
   workspaceId: string
   action: 'primary' | RunnableGitAction
-  /** File path for resolve actions, stash hash for stash actions, expected ref for `update-default`. */
+  /** File path for resolve actions, stash hash for stash actions, expected default ref for `update-default` and `create-pr`. */
   target?: string
 }
 

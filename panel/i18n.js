@@ -30,7 +30,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': 'Discarding...',
         'resolve-mine': 'Resolving...',
         'resolve-incoming': 'Resolving...',
-        'abort-operation': 'Aborting...'
+        'abort-operation': 'Aborting...',
+        'create-pr': 'Creating PR...'
       },
       busyShort: {
         publish: 'Publishing...',
@@ -42,7 +43,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': 'Discarding...',
         'resolve-mine': 'Resolving...',
         'resolve-incoming': 'Resolving...',
-        'abort-operation': 'Aborting...'
+        'abort-operation': 'Aborting...',
+        'create-pr': 'Creating PR...'
       },
       lastFetched: (rel) => `Last fetched ${rel}`,
       never: 'never',
@@ -85,6 +87,11 @@ window.GIT_SYNC_I18N = (() => {
       stashDiscard: 'Discard',
       stashConfirmDiscard: 'Click again to discard',
       updateFrom: (ref, n) => `Update from ${ref} ↓${n}`,
+      createPr: 'Create pull request',
+      prLabel: (n) => `PR #${n}`,
+      prState: { OPEN: 'Open', DRAFT: 'Draft', MERGED: 'Merged', CLOSED: 'Closed' },
+      prOpenTooltip: 'Open the pull request on GitHub',
+      checksTooltip: (p, f, w) => `Checks: ${p} passed, ${f} failed, ${w} pending`,
       diffError: 'Could not load file diff.'
     },
     es: {
@@ -114,7 +121,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': 'Descartando...',
         'resolve-mine': 'Resolviendo...',
         'resolve-incoming': 'Resolviendo...',
-        'abort-operation': 'Abortando...'
+        'abort-operation': 'Abortando...',
+        'create-pr': 'Creando PR...'
       },
       busyShort: {
         publish: 'Publicando...',
@@ -126,7 +134,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': 'Descartando...',
         'resolve-mine': 'Resolviendo...',
         'resolve-incoming': 'Resolviendo...',
-        'abort-operation': 'Abortando...'
+        'abort-operation': 'Abortando...',
+        'create-pr': 'Creando PR...'
       },
       lastFetched: (rel) => `Último fetch: ${rel}`,
       never: 'nunca',
@@ -169,6 +178,11 @@ window.GIT_SYNC_I18N = (() => {
       stashDiscard: 'Descartar',
       stashConfirmDiscard: 'Clic de nuevo para descartar',
       updateFrom: (ref, n) => `Actualizar desde ${ref} ↓${n}`,
+      createPr: 'Crear pull request',
+      prLabel: (n) => `PR #${n}`,
+      prState: { OPEN: 'Abierto', DRAFT: 'Borrador', MERGED: 'Fusionado', CLOSED: 'Cerrado' },
+      prOpenTooltip: 'Abrir el pull request en GitHub',
+      checksTooltip: (p, f, w) => `Checks: ${p} OK, ${f} con error, ${w} en curso`,
       diffError: 'No se pudo cargar el diff del archivo.'
     },
     ja: {
@@ -198,7 +212,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': '破棄中...',
         'resolve-mine': '解決中...',
         'resolve-incoming': '解決中...',
-        'abort-operation': '中止中...'
+        'abort-operation': '中止中...',
+        'create-pr': 'PR 作成中...'
       },
       busyShort: {
         publish: '公開中...',
@@ -210,7 +225,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': '破棄中...',
         'resolve-mine': '解決中...',
         'resolve-incoming': '解決中...',
-        'abort-operation': '中止中...'
+        'abort-operation': '中止中...',
+        'create-pr': 'PR 作成中...'
       },
       lastFetched: (rel) => `最終取得: ${rel}`,
       never: '未取得',
@@ -253,6 +269,11 @@ window.GIT_SYNC_I18N = (() => {
       stashDiscard: '破棄',
       stashConfirmDiscard: 'もう一度クリックで破棄',
       updateFrom: (ref, n) => `${ref} から更新 ↓${n}`,
+      createPr: 'プルリクエストを作成',
+      prLabel: (n) => `PR #${n}`,
+      prState: { OPEN: 'オープン', DRAFT: 'ドラフト', MERGED: 'マージ済み', CLOSED: 'クローズ' },
+      prOpenTooltip: 'GitHub でプルリクエストを開く',
+      checksTooltip: (p, f, w) => `チェック: 成功 ${p}・失敗 ${f}・実行中 ${w}`,
       diffError: 'ファイルの差分を読み込めませんでした。'
     },
     zh: {
@@ -282,7 +303,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': '丢弃中...',
         'resolve-mine': '解决中...',
         'resolve-incoming': '解决中...',
-        'abort-operation': '中止中...'
+        'abort-operation': '中止中...',
+        'create-pr': '正在创建 PR...'
       },
       busyShort: {
         publish: '发布中...',
@@ -294,7 +316,8 @@ window.GIT_SYNC_I18N = (() => {
         'stash-discard': '丢弃中...',
         'resolve-mine': '解决中...',
         'resolve-incoming': '解决中...',
-        'abort-operation': '中止中...'
+        'abort-operation': '中止中...',
+        'create-pr': '正在创建 PR...'
       },
       lastFetched: (rel) => `上次获取：${rel}`,
       never: '从未',
@@ -337,6 +360,11 @@ window.GIT_SYNC_I18N = (() => {
       stashDiscard: '丢弃',
       stashConfirmDiscard: '再次点击以丢弃',
       updateFrom: (ref, n) => `从 ${ref} 更新 ↓${n}`,
+      createPr: '创建拉取请求',
+      prLabel: (n) => `PR #${n}`,
+      prState: { OPEN: '打开', DRAFT: '草稿', MERGED: '已合并', CLOSED: '已关闭' },
+      prOpenTooltip: '在 GitHub 上打开拉取请求',
+      checksTooltip: (p, f, w) => `检查：通过 ${p}，失败 ${f}，进行中 ${w}`,
       diffError: '无法加载文件差异。'
     }
   }

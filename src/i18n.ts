@@ -96,14 +96,15 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `Pull ${r} ↓${n}`,
     fetchLabel: (r) => `Fetch ${r}`,
     divergedLabel: (b, a) => `Diverged ↓${b} ↑${a}`,
-    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...', 'update-default': 'Updating...', 'stash-restore': 'Restoring...', 'stash-discard': 'Discarding...', 'resolve-mine': 'Resolving...', 'resolve-incoming': 'Resolving...', 'abort-operation': 'Aborting...' },
+    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...', 'update-default': 'Updating...', 'stash-restore': 'Restoring...', 'stash-discard': 'Discarding...', 'resolve-mine': 'Resolving...', 'resolve-incoming': 'Resolving...', 'abort-operation': 'Aborting...', 'create-pr': 'Creating PR...' },
     recoveryDone: {
       'update-default': 'Merged the default branch into this branch.',
       'stash-restore': 'Stashed changes restored.',
       'stash-discard': 'Stashed changes discarded.',
       'resolve-mine': 'Kept your version.',
       'resolve-incoming': 'Kept the incoming version.',
-      'abort-operation': 'Merge/rebase aborted.'
+      'abort-operation': 'Merge/rebase aborted.',
+      'create-pr': 'Pull request created.'
     },
     conflictedLabel: (n) => (n > 0 ? `Conflicts (${n})` : 'Merge/rebase in progress'),
     conflictedTooltip: (repo, br) => `${repo} (${br}) · Resolve conflicts from the Origin Sync panel`,
@@ -146,14 +147,15 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `Pull ${r} ↓${n}`,
     fetchLabel: (r) => `Fetch ${r}`,
     divergedLabel: (b, a) => `Divergido ↓${b} ↑${a}`,
-    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...', 'update-default': 'Actualizando...', 'stash-restore': 'Restaurando...', 'stash-discard': 'Descartando...', 'resolve-mine': 'Resolviendo...', 'resolve-incoming': 'Resolviendo...', 'abort-operation': 'Abortando...' },
+    busyStatus: { fetch: 'Fetching...', push: 'Pushing...', pull: 'Pulling...', publish: 'Publishing...', 'update-default': 'Actualizando...', 'stash-restore': 'Restaurando...', 'stash-discard': 'Descartando...', 'resolve-mine': 'Resolviendo...', 'resolve-incoming': 'Resolviendo...', 'abort-operation': 'Abortando...', 'create-pr': 'Creando PR...' },
     recoveryDone: {
       'update-default': 'Rama principal integrada en esta rama.',
       'stash-restore': 'Cambios guardados restaurados.',
       'stash-discard': 'Cambios guardados descartados.',
       'resolve-mine': 'Se mantuvo tu versión.',
       'resolve-incoming': 'Se mantuvo la versión entrante.',
-      'abort-operation': 'Merge/rebase abortado.'
+      'abort-operation': 'Merge/rebase abortado.',
+      'create-pr': 'Pull request creado.'
     },
     conflictedLabel: (n) => (n > 0 ? `Conflictos (${n})` : 'Merge/rebase en curso'),
     conflictedTooltip: (repo, br) => `${repo} (${br}) · Resuelve los conflictos desde el panel de Origin Sync`,
@@ -196,14 +198,15 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `Pull ${r} ↓${n}`,
     fetchLabel: (r) => `Fetch ${r}`,
     divergedLabel: (b, a) => `分岐 ↓${b} ↑${a}`,
-    busyStatus: { fetch: '取得中...', push: 'プッシュ中...', pull: 'プル中...', publish: '公開中...', 'update-default': '更新中...', 'stash-restore': '復元中...', 'stash-discard': '破棄中...', 'resolve-mine': '解決中...', 'resolve-incoming': '解決中...', 'abort-operation': '中止中...' },
+    busyStatus: { fetch: '取得中...', push: 'プッシュ中...', pull: 'プル中...', publish: '公開中...', 'update-default': '更新中...', 'stash-restore': '復元中...', 'stash-discard': '破棄中...', 'resolve-mine': '解決中...', 'resolve-incoming': '解決中...', 'abort-operation': '中止中...', 'create-pr': 'PR 作成中...' },
     recoveryDone: {
       'update-default': 'デフォルトブランチをこのブランチにマージしました。',
       'stash-restore': '退避した変更を復元しました。',
       'stash-discard': '退避した変更を破棄しました。',
       'resolve-mine': '自分の変更を採用しました。',
       'resolve-incoming': '取り込んだ変更を採用しました。',
-      'abort-operation': 'マージ/リベースを中止しました。'
+      'abort-operation': 'マージ/リベースを中止しました。',
+      'create-pr': 'プルリクエストを作成しました。'
     },
     conflictedLabel: (n) => (n > 0 ? `競合 (${n})` : 'マージ/リベース進行中'),
     conflictedTooltip: (repo, br) => `${repo} (${br}) · Origin Sync パネルで競合を解決してください`,
@@ -246,14 +249,15 @@ export const STRINGS: Record<Lang, WorkerStrings> = {
     pullLabel: (r, n) => `拉取 ${r} ↓${n}`,
     fetchLabel: (r) => `获取 ${r}`,
     divergedLabel: (b, a) => `已分叉 ↓${b} ↑${a}`,
-    busyStatus: { fetch: '获取中...', push: '推送中...', pull: '拉取中...', publish: '发布中...', 'update-default': '更新中...', 'stash-restore': '恢复中...', 'stash-discard': '丢弃中...', 'resolve-mine': '解决中...', 'resolve-incoming': '解决中...', 'abort-operation': '中止中...' },
+    busyStatus: { fetch: '获取中...', push: '推送中...', pull: '拉取中...', publish: '发布中...', 'update-default': '更新中...', 'stash-restore': '恢复中...', 'stash-discard': '丢弃中...', 'resolve-mine': '解决中...', 'resolve-incoming': '解决中...', 'abort-operation': '中止中...', 'create-pr': '正在创建 PR...' },
     recoveryDone: {
       'update-default': '已将默认分支合并到当前分支。',
       'stash-restore': '已恢复暂存的更改。',
       'stash-discard': '已丢弃暂存的更改。',
       'resolve-mine': '已保留你的版本。',
       'resolve-incoming': '已保留传入的版本。',
-      'abort-operation': '已中止合并/变基。'
+      'abort-operation': '已中止合并/变基。',
+      'create-pr': '已创建拉取请求。'
     },
     conflictedLabel: (n) => (n > 0 ? `冲突 (${n})` : '合并/变基进行中'),
     conflictedTooltip: (repo, br) => `${repo} (${br}) · 请在 Origin Sync 面板中解决冲突`,

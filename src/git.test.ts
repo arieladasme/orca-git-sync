@@ -119,7 +119,9 @@ test('buildStatusBarView reflects text, icon and tone per state', () => {
     operation: null,
     autostash: null,
     defaultRef: null,
-    behindDefault: 0
+    behindDefault: 0,
+    aheadOfDefault: 0,
+    github: null
   }
 
   const pushView = buildStatusBarView(base)
@@ -442,6 +444,7 @@ test('update-default merges the remote default branch, aborting on conflict', as
     const behind = await inspectGitRepo(clone)
     assert.equal(behind.defaultRef, 'origin/main')
     assert.equal(behind.behindDefault, 1)
+    assert.equal(behind.aheadOfDefault, 1)
 
     await assert.rejects(runGitAction(clone, 'update-default', 'origin', 'origin/other'), /changed/)
     await runGitAction(clone, 'update-default', 'origin', 'origin/main')

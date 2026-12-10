@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { parseUnifiedDiff } from './diff'
+import { createPullRequest, headBranchFromUpstream } from './github'
 import { formatRelativeTime, STRINGS, type Lang } from './i18n'
 import type {
   CommitDetail,
@@ -64,6 +65,7 @@ export type RepoInspection = {
   autostash: StashEntry | null
   defaultRef: string | null
   behindDefault: number
+  aheadOfDefault: number
   error: string | null
 }
 
@@ -333,19 +335,23 @@ async function detectDefaultRef(repoPath: string, remote: string): Promise<strin
   return null
 }
 
-/** Commits on the remote default branch missing from HEAD; 0 when tracking that branch itself. */
-async function countBehindDefault(
+/**
+ * Commits HEAD has that the remote default branch lacks (ahead) and vice versa (behind), in one
+ * call. Both 0 when HEAD tracks the default branch itself.
+ */
+async function compareWithDefault(
   repoPath: string,
   defaultRef: string | null,
   upstream: string | null
-): Promise<number> {
-  if (!defaultRef || defaultRef === upstream) return 0
+): Promise<{ ahead: number; behind: number }> {
+  if (!defaultRef || defaultRef === upstream) return { ahead: 0, behind: 0 }
   const out = await execGit(
     repoPath,
-    ['--no-optional-locks', 'rev-list', '--count', `HEAD..${defaultRef}`],
+    ['--no-optional-locks', 'rev-list', '--left-right', '--count', `HEAD...${defaultRef}`],
     READ_TIMEOUT_MS
-  ).catch(() => '0')
-  return Number(out.trim()) || 0
+  ).catch(() => '0\t0')
+  const [ahead = 0, behind = 0] = out.trim().split(/\s+/).map((n) => Number(n) || 0)
+  return { ahead, behind }
 }
 
 /** Unmerged paths, relative to the repo root (NUL-separated so non-ASCII names aren't quoted). */
@@ -375,7 +381,8 @@ const NO_EXTRAS = {
   operation: null,
   autostash: null,
   defaultRef: null,
-  behindDefault: 0
+  behindDefault: 0,
+  aheadOfDefault: 0
 } satisfies Partial<RepoInspection>
 
 /** Inspects local Git repo state without touching the network. */
@@ -411,12 +418,13 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       findLatestAutostash(repoPath).catch(() => null),
       (async () => {
         const ref = remoteName ? await detectDefaultRef(repoPath, remoteName) : null
-        return { ref, behind: await countBehindDefault(repoPath, ref, parsed.upstream) }
+        return { ref, ...(await compareWithDefault(repoPath, ref, parsed.upstream)) }
       })()
     ])
     const action = computeSyncAction(parsed, remoteName, operation)
     const defaultRef = defaultInfo.ref
     const behindDefault = defaultInfo.behind
+    const aheadOfDefault = defaultInfo.ahead
 
     const shouldListCommits =
       parsed.oid !== null && (parsed.ahead > 0 || (action === 'publish' && Boolean(parsed.branch)))
@@ -440,6 +448,7 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       autostash,
       defaultRef,
       behindDefault,
+      aheadOfDefault,
       error: null
     }
   } catch (err) {
@@ -753,6 +762,21 @@ export async function runGitAction(
       await execGit(root, ['--literal-pathspecs', 'checkout', side, '--', target], READ_TIMEOUT_MS)
       // Unstage so the file ends up as a plain uncommitted change.
       await execGit(root, ['--literal-pathspecs', 'reset', '-q', '--', target], READ_TIMEOUT_MS)
+      return
+    }
+    case 'create-pr': {
+      // Base = the default branch the panel showed (`origin/main` -> `main`), re-validated here.
+      const defaultRef = await detectDefaultRef(repoPath, remote)
+      if (!defaultRef || target !== defaultRef) {
+        throw new Error('The default branch changed. Refresh and try again.')
+      }
+      // Head = the branch as named on the remote (`git push -u origin local:other` renames it).
+      const upstream = (
+        await execGit(repoPath, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], READ_TIMEOUT_MS)
+      ).trim()
+      const head = headBranchFromUpstream(upstream, remote)
+      if (!head) throw new Error('Publish this branch to the default remote first.')
+      await createPullRequest(repoPath, head, defaultRef.slice(remote.length + 1))
       return
     }
     case 'abort-operation': {
