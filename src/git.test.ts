@@ -493,3 +493,27 @@ test('parsePorcelainV2 lists unmerged paths as conflicted', () => {
   assert.deepEqual(nul.conflictedFiles, ['café.txt'])
   assert.equal(nul.dirtyCount, 2, 'the origPath record after a rename is not counted')
 })
+
+test('undo-commit soft-resets an unpushed commit and refuses a pushed one', async () => {
+  const { root, clone } = await setupOriginAndClone('orca-git-sync-undo-')
+  try {
+    writeFileSync(join(clone, 'g.txt'), 'local\n')
+    await git(clone, ['commit', '-am', 'local edit'])
+    const before = await inspectGitRepo(clone)
+    const hash = before.pendingCommits[0].hash
+    await assert.rejects(runGitAction(clone, 'undo-commit', 'origin', 'deadbeef'), /changed/)
+
+    await runGitAction(clone, 'undo-commit', 'origin', hash)
+    assert.equal(await gitOut(clone, ['rev-parse', 'HEAD']), await gitOut(clone, ['rev-parse', 'origin/main']))
+    // The changes survive, staged.
+    assert.equal((await gitOut(clone, ['diff', '--cached', '--name-only'])).trim(), 'g.txt')
+
+    await git(clone, ['commit', '-m', 'local edit again'])
+    // Simulate a push: the commit is now on a remote-tracking branch.
+    await git(clone, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    const pushed = (await gitOut(clone, ['rev-parse', '--short', 'HEAD'])).trim()
+    await assert.rejects(runGitAction(clone, 'undo-commit', 'origin', pushed), /already on the remote/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

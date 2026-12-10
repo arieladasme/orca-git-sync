@@ -779,6 +779,26 @@ export async function runGitAction(
       await createPullRequest(repoPath, head, defaultRef.slice(remote.length + 1))
       return
     }
+    case 'undo-commit': {
+      // Soft reset: the commit's changes stay staged. Only for a commit no remote branch has,
+      // so shared history is never rewritten.
+      await assertNoOperation(repoPath)
+      if ((await listConflictedFiles(repoPath)).length > 0) throw new Error('Resolve the conflicts first.')
+      const head = (await execGit(repoPath, ['rev-parse', 'HEAD'], READ_TIMEOUT_MS)).trim()
+      // The panel sends the (abbreviated) hash it displayed; refuse if HEAD moved meanwhile.
+      if (!isSafeCommitHash(target) || !head.startsWith(target)) {
+        throw new Error('The last commit changed. Refresh and try again.')
+      }
+      const parents = (await execGit(repoPath, ['rev-list', '--parents', '-n', '1', 'HEAD'], READ_TIMEOUT_MS))
+        .trim()
+        .split(' ').length - 1
+      if (parents === 0) throw new Error('The first commit of a repository cannot be undone.')
+      if (parents > 1) throw new Error('Merge commits cannot be undone from the panel.')
+      const onRemote = (await execGit(repoPath, ['branch', '-r', '--contains', 'HEAD'], READ_TIMEOUT_MS)).trim()
+      if (onRemote) throw new Error('This commit is already on the remote; undoing it would rewrite shared history.')
+      await execGit(repoPath, ['reset', '--soft', 'HEAD~1'], READ_TIMEOUT_MS)
+      return
+    }
     case 'abort-operation': {
       const operation = await detectOperation(repoPath)
       if (!operation) throw new Error('No merge, rebase, cherry-pick or revert in progress.')

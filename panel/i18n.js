@@ -31,7 +31,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': 'Resolving...',
         'resolve-incoming': 'Resolving...',
         'abort-operation': 'Aborting...',
-        'create-pr': 'Creating PR...'
+        'create-pr': 'Creating PR...',
+        'undo-commit': 'Undoing...'
       },
       busyShort: {
         publish: 'Publishing...',
@@ -44,7 +45,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': 'Resolving...',
         'resolve-incoming': 'Resolving...',
         'abort-operation': 'Aborting...',
-        'create-pr': 'Creating PR...'
+        'create-pr': 'Creating PR...',
+        'undo-commit': 'Undoing...'
       },
       lastFetched: (rel) => `Last fetched ${rel}`,
       never: 'never',
@@ -88,6 +90,9 @@ window.GIT_SYNC_I18N = (() => {
       stashConfirmDiscard: 'Click again to discard',
       updateFrom: (ref, n) => `Update from ${ref} ↓${n}`,
       createPr: 'Create pull request',
+      undoCommit: 'Undo last commit',
+      confirmUndo: 'Click again to undo',
+      undoTooltip: 'git reset --soft HEAD~1: the changes stay staged',
       prLabel: (n) => `PR #${n}`,
       prState: { OPEN: 'Open', DRAFT: 'Draft', MERGED: 'Merged', CLOSED: 'Closed' },
       prOpenTooltip: 'Open the pull request on GitHub',
@@ -122,7 +127,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': 'Resolviendo...',
         'resolve-incoming': 'Resolviendo...',
         'abort-operation': 'Abortando...',
-        'create-pr': 'Creando PR...'
+        'create-pr': 'Creando PR...',
+        'undo-commit': 'Deshaciendo...'
       },
       busyShort: {
         publish: 'Publicando...',
@@ -135,7 +141,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': 'Resolviendo...',
         'resolve-incoming': 'Resolviendo...',
         'abort-operation': 'Abortando...',
-        'create-pr': 'Creando PR...'
+        'create-pr': 'Creando PR...',
+        'undo-commit': 'Deshaciendo...'
       },
       lastFetched: (rel) => `Último fetch: ${rel}`,
       never: 'nunca',
@@ -179,6 +186,9 @@ window.GIT_SYNC_I18N = (() => {
       stashConfirmDiscard: 'Clic de nuevo para descartar',
       updateFrom: (ref, n) => `Actualizar desde ${ref} ↓${n}`,
       createPr: 'Crear pull request',
+      undoCommit: 'Deshacer último commit',
+      confirmUndo: 'Clic de nuevo para deshacer',
+      undoTooltip: 'git reset --soft HEAD~1: los cambios quedan en staging',
       prLabel: (n) => `PR #${n}`,
       prState: { OPEN: 'Abierto', DRAFT: 'Borrador', MERGED: 'Fusionado', CLOSED: 'Cerrado' },
       prOpenTooltip: 'Abrir el pull request en GitHub',
@@ -213,7 +223,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': '解決中...',
         'resolve-incoming': '解決中...',
         'abort-operation': '中止中...',
-        'create-pr': 'PR 作成中...'
+        'create-pr': 'PR 作成中...',
+        'undo-commit': '取り消し中...'
       },
       busyShort: {
         publish: '公開中...',
@@ -226,7 +237,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': '解決中...',
         'resolve-incoming': '解決中...',
         'abort-operation': '中止中...',
-        'create-pr': 'PR 作成中...'
+        'create-pr': 'PR 作成中...',
+        'undo-commit': '取り消し中...'
       },
       lastFetched: (rel) => `最終取得: ${rel}`,
       never: '未取得',
@@ -270,6 +282,9 @@ window.GIT_SYNC_I18N = (() => {
       stashConfirmDiscard: 'もう一度クリックで破棄',
       updateFrom: (ref, n) => `${ref} から更新 ↓${n}`,
       createPr: 'プルリクエストを作成',
+      undoCommit: '最後のコミットを取り消す',
+      confirmUndo: 'もう一度クリックで取り消し',
+      undoTooltip: 'git reset --soft HEAD~1: 変更はステージされたまま',
       prLabel: (n) => `PR #${n}`,
       prState: { OPEN: 'オープン', DRAFT: 'ドラフト', MERGED: 'マージ済み', CLOSED: 'クローズ' },
       prOpenTooltip: 'GitHub でプルリクエストを開く',
@@ -304,7 +319,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': '解决中...',
         'resolve-incoming': '解决中...',
         'abort-operation': '中止中...',
-        'create-pr': '正在创建 PR...'
+        'create-pr': '正在创建 PR...',
+        'undo-commit': '撤销中...'
       },
       busyShort: {
         publish: '发布中...',
@@ -317,7 +333,8 @@ window.GIT_SYNC_I18N = (() => {
         'resolve-mine': '解决中...',
         'resolve-incoming': '解决中...',
         'abort-operation': '中止中...',
-        'create-pr': '正在创建 PR...'
+        'create-pr': '正在创建 PR...',
+        'undo-commit': '撤销中...'
       },
       lastFetched: (rel) => `上次获取：${rel}`,
       never: '从未',
@@ -361,6 +378,9 @@ window.GIT_SYNC_I18N = (() => {
       stashConfirmDiscard: '再次点击以丢弃',
       updateFrom: (ref, n) => `从 ${ref} 更新 ↓${n}`,
       createPr: '创建拉取请求',
+      undoCommit: '撤销最后一次提交',
+      confirmUndo: '再次点击以撤销',
+      undoTooltip: 'git reset --soft HEAD~1：更改保持暂存',
       prLabel: (n) => `PR #${n}`,
       prState: { OPEN: '打开', DRAFT: '草稿', MERGED: '已合并', CLOSED: '已关闭' },
       prOpenTooltip: '在 GitHub 上打开拉取请求',

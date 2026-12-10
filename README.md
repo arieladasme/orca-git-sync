@@ -42,6 +42,7 @@ Extra actions in the panel:
 | An autostash entry exists | `Restore` / `Discard` | `git stash pop` / `git stash drop` on that exact entry |
 | Branch behind `origin/<default>` | `Update from origin/main ↓N` | `git merge --no-edit --autostash origin/main`; aborts on conflict |
 | Published branch, nothing to push, commits ahead of default, no PR | `Create pull request` | `gh pr create --fill --head <branch> --base <default>` |
+| Unpushed commits (commit list open) | `Undo last commit` (two-step confirm) | `git reset --soft HEAD~1`; refused if the commit is on any remote branch, is a merge or is the root commit |
 | Branch has a PR | `PR #N · state · checks` | `gh pr list --head <branch> --state all --json …` (cached 60 s, 20 s while checks run, 5 min after a gh error; active workspace only) |
 
 ## Installation

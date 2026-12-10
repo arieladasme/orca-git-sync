@@ -755,6 +755,19 @@ function renderActiveSection(ws, lang, s) {
       }
       sec.appendChild(list)
 
+      // Undo only the newest commit (HEAD); the worker re-checks that it is not on the remote.
+      if (ws.action !== 'conflicted' && !ws.operation) {
+        const undo = actionButton(ws, s, 'undo-commit', s.undoCommit, {
+          icon: 'close',
+          target: ws.pendingCommits[0].hash,
+          confirmLabel: s.confirmUndo
+        })
+        undo.title = s.undoTooltip
+        const row = el('div', 'undo-row')
+        row.appendChild(undo)
+        sec.appendChild(row)
+      }
+
       if (selected) {
         sec.appendChild(renderCommitInspector(selected, lang, s))
       }

@@ -11,6 +11,7 @@ export type RecoveryGitAction =
   | 'resolve-incoming'
   | 'abort-operation'
   | 'create-pr'
+  | 'undo-commit'
 
 export type RunnableGitAction = SyncGitAction | RecoveryGitAction
 
