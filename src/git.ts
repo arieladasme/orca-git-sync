@@ -336,6 +336,27 @@ async function detectDefaultRef(repoPath: string, remote: string): Promise<strin
 }
 
 /**
+ * Environment and version branches (`test`, `staging`, `13.0`...) are promoted through reviewed
+ * merges, so the panel never offers a one-click merge of the default branch into them.
+ */
+// ponytail: fixed name list; make it a setting if users ask for other names.
+const LONG_LIVED_BRANCH =
+  /^(main|master|trunk|dev|develop|development|test|testing|qa|uat|stage|staging|preprod|pre-prod|prod|production|release(\/.*)?|\d+(\.\d+)*)$/i
+
+export function isLongLivedBranch(branch: string | null): boolean {
+  return Boolean(branch && LONG_LIVED_BRANCH.test(branch))
+}
+
+async function assertNotLongLived(repoPath: string): Promise<void> {
+  const branch = (
+    await execGit(repoPath, ['symbolic-ref', '--quiet', '--short', 'HEAD'], READ_TIMEOUT_MS).catch(() => '')
+  ).trim()
+  if (isLongLivedBranch(branch)) {
+    throw new Error(`"${branch}" is a long-lived branch: merge or open pull requests for it from the terminal.`)
+  }
+}
+
+/**
  * Commits HEAD has that the remote default branch lacks (ahead) and vice versa (behind), in one
  * call. Both 0 when HEAD tracks the default branch itself.
  */
@@ -423,8 +444,11 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
     ])
     const action = computeSyncAction(parsed, remoteName, operation)
     const defaultRef = defaultInfo.ref
-    const behindDefault = defaultInfo.behind
-    const aheadOfDefault = defaultInfo.ahead
+    // Long-lived branches are promoted by cherry-pick/squash, so ancestry counts are noise there:
+    // 0 hides both "Update from <default>" and "Create pull request".
+    const longLived = isLongLivedBranch(parsed.branch)
+    const behindDefault = longLived ? 0 : defaultInfo.behind
+    const aheadOfDefault = longLived ? 0 : defaultInfo.ahead
 
     const shouldListCommits =
       parsed.oid !== null && (parsed.ahead > 0 || (action === 'publish' && Boolean(parsed.branch)))
@@ -691,6 +715,7 @@ export async function runGitAction(
     case 'update-default': {
       // Merge rather than rebase: the branch may already be published and we never force-push.
       await assertNoOperation(repoPath)
+      await assertNotLongLived(repoPath)
       const defaultRef = await detectDefaultRef(repoPath, remote)
       if (!defaultRef) throw new Error('Could not find the default branch on the remote.')
       // The panel sends the ref it displayed; refuse if it changed meanwhile.
@@ -765,6 +790,7 @@ export async function runGitAction(
       return
     }
     case 'create-pr': {
+      await assertNotLongLived(repoPath)
       // Base = the default branch the panel showed (`origin/main` -> `main`), re-validated here.
       const defaultRef = await detectDefaultRef(repoPath, remote)
       if (!defaultRef || target !== defaultRef) {

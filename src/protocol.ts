@@ -125,9 +125,9 @@ export type WorkspaceSyncState = {
   autostash: StashEntry | null
   /** Remote default branch, e.g. `origin/main`. */
   defaultRef: string | null
-  /** Commits on `defaultRef` missing from HEAD (0 when tracking it). */
+  /** Commits on `defaultRef` missing from HEAD (0 when tracking it or on a long-lived branch). */
   behindDefault: number
-  /** Commits on HEAD missing from `defaultRef` (0 when tracking it): there is something to PR. */
+  /** Commits on HEAD missing from `defaultRef` (0 when tracking it or on a long-lived branch): there is something to PR. */
   aheadOfDefault: number
   /**
    * GitHub pull request for the current branch, via `gh`. `null` = unknown or unavailable (hide);

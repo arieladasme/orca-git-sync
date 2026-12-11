@@ -9,6 +9,7 @@ import {
   buildStatusBarView,
   computeSyncAction,
   getCommitFileDiff,
+  isLongLivedBranch,
   inspectCommitDetail,
   inspectGitRepo,
   isSafeCommitHash,
@@ -464,8 +465,25 @@ test('update-default merges the remote default branch, aborting on conflict', as
     assert.equal(afterConflict.conflictedFiles.length, 0)
     assert.equal(afterConflict.behindDefault, 1)
     assert.equal((await gitOut(clone, ['rev-parse', 'HEAD'])).trim(), headBefore)
+
+    // Environment branch: button hidden and the action refused, even from a stale panel.
+    await git(clone, ['checkout', '-b', 'test'])
+    const env = await inspectGitRepo(clone)
+    assert.equal(env.behindDefault, 0)
+    assert.equal(env.aheadOfDefault, 0)
+    await assert.rejects(runGitAction(clone, 'update-default', 'origin', 'origin/main'), /long-lived/)
+    await assert.rejects(runGitAction(clone, 'create-pr', 'origin', 'origin/main'), /long-lived/)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('isLongLivedBranch matches environment and version branches only', () => {
+  for (const b of ['test', 'Staging', 'main', '13.0', '17', 'release/2.1', 'production']) {
+    assert.equal(isLongLivedBranch(b), true, b)
+  }
+  for (const b of ['feat/test', 'fix-13.0-tax', 'testing-x', 'ticket-33959', null]) {
+    assert.equal(isLongLivedBranch(b), false, String(b))
   }
 })
 
