@@ -703,7 +703,13 @@ function renderActiveSection(ws, lang, s) {
     zone.appendChild(renderAutostash(ws, lang, s))
   }
 
-  if (ws.lastError) {
+  // Failures before git runs (busy, workspace gone, request timeout) only come back as feedback.
+  const failedFeedback =
+    state.feedback && state.feedback.workspaceId === ws.workspaceId && !state.feedback.ok
+      ? state.feedback.text
+      : null
+  const errorText = ws.lastError || failedFeedback
+  if (errorText) {
     const errBox = el('div', 'callout danger')
     const errHead = el('div', 'callout-head')
     errHead.appendChild(el('span', 'callout-title', s.gitErrorTitle))
@@ -712,7 +718,7 @@ function renderActiveSection(ws, lang, s) {
     dismiss.addEventListener('click', () => clearWorkspaceError(ws.workspaceId))
     errHead.appendChild(dismiss)
     errBox.appendChild(errHead)
-    errBox.appendChild(el('div', '', ws.lastError))
+    errBox.appendChild(el('div', '', errorText))
     zone.appendChild(errBox)
   }
 
