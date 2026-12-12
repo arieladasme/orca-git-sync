@@ -1,0 +1,33 @@
+// Unit tests for remote parsing, gh account listing and the credential helper text (no gh needed).
+import { assert, test } from 'orca/testing'
+import { buildCredentialHelper, isSafeLogin, parseGhAccounts, parseGitHubRemote } from './account'
+
+test('parseGitHubRemote reads https and ssh github.com remotes only', () => {
+  assert.equal(parseGitHubRemote('https://github.com/acme/hdr.git\n'), 'acme/hdr')
+  assert.equal(parseGitHubRemote('https://user@github.com/acme/hdr'), 'acme/hdr')
+  assert.equal(parseGitHubRemote('git@github.com:acme/hdr.git'), 'acme/hdr')
+  assert.equal(parseGitHubRemote('ssh://git@github.com/acme/my.repo.git'), 'acme/my.repo')
+  assert.equal(parseGitHubRemote('https://gitlab.com/acme/hdr.git'), null)
+})
+
+test('parseGhAccounts lists signed-in logins with the active one first', () => {
+  const json = JSON.stringify({
+    hosts: {
+      'github.com': [
+        { login: 'b', active: false, state: 'success' },
+        { login: 'a', active: true, state: 'success' },
+        { login: 'c', active: false, state: 'error' },
+        { login: 'x;rm', active: false, state: 'success' }
+      ]
+    }
+  })
+  assert.deepEqual(parseGhAccounts(json), ['a', 'b'])
+})
+
+test('buildCredentialHelper pins the login and refuses unsafe ones', () => {
+  const helper = buildCredentialHelper('C:\\Program Files\\GitHub CLI\\gh.exe', 'acme-dev')
+  assert.ok(helper.includes("'C:/Program Files/GitHub CLI/gh.exe' auth token --hostname github.com --user acme-dev)"))
+  assert.ok(helper.includes('echo username=acme-dev;'))
+  assert.equal(isSafeLogin('$(evil)'), false)
+  assert.throws(() => buildCredentialHelper('gh', 'a b'))
+})

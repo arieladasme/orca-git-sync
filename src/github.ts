@@ -1,4 +1,4 @@
-// GitHub pull request lookup and creation through the `gh` CLI (auth, accounts and hosts are gh's job).
+// GitHub pull request lookup and creation through the `gh` CLI (auth and hosts are gh's job).
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { PullRequestChecks, PullRequestInfo } from './protocol'
@@ -21,10 +21,11 @@ const GH_ENV: NodeJS.ProcessEnv = {
   NO_COLOR: '1'
 }
 
-async function execGh(cwd: string, args: string[], timeoutMs = GH_TIMEOUT_MS): Promise<string> {
+async function execGh(cwd: string, args: string[], timeoutMs = GH_TIMEOUT_MS, token?: string): Promise<string> {
   const { stdout } = await execFileAsync('gh', args, {
     cwd,
-    env: GH_ENV,
+    // A repo's own account (see account.ts) overrides gh's active one for this call only.
+    env: token ? { ...GH_ENV, GH_TOKEN: token } : GH_ENV,
     timeout: timeoutMs,
     maxBuffer: MAX_BUFFER_BYTES,
     windowsHide: true
@@ -134,7 +135,8 @@ export function pickPullRequest(json: string, localHeadSha?: string): PullReques
 export async function lookupPullRequest(
   repoPath: string,
   headBranch: string,
-  localHeadSha?: string
+  localHeadSha?: string,
+  token?: string
 ): Promise<PullRequestInfo | null> {
   if (!isSafeBranchName(headBranch)) return null
   const out = await execGh(repoPath, [
@@ -148,12 +150,17 @@ export async function lookupPullRequest(
     '10',
     '--json',
     PR_FIELDS
-  ])
+  ], GH_TIMEOUT_MS, token)
   return pickPullRequest(out, localHeadSha)
 }
 
 /** Opens a pull request from `headBranch` (remote name) into `baseBranch`, filled from the commits. */
-export async function createPullRequest(repoPath: string, headBranch: string, baseBranch: string): Promise<void> {
+export async function createPullRequest(
+  repoPath: string,
+  headBranch: string,
+  baseBranch: string,
+  token?: string
+): Promise<void> {
   if (!isSafeBranchName(headBranch) || !isSafeBranchName(baseBranch)) {
     throw new Error('Invalid branch name.')
   }
@@ -161,7 +168,8 @@ export async function createPullRequest(repoPath: string, headBranch: string, ba
   await execGh(
     repoPath,
     ['pr', 'create', '--fill', '--head', headBranch, '--base', baseBranch],
-    GH_CREATE_TIMEOUT_MS
+    GH_CREATE_TIMEOUT_MS,
+    token
   )
 }
 

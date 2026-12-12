@@ -29,6 +29,7 @@ test('status bar and relative times produce valid text in all 4 languages', () =
     ahead: 2,
     behind: 0,
     dirtyCount: 0,
+    dirtyFiles: [],
     detached: false,
     action: 'push' as const,
     busyAction: null,
@@ -42,7 +43,8 @@ test('status bar and relative times produce valid text in all 4 languages', () =
     defaultRef: null,
     behindDefault: 0,
     aheadOfDefault: 0,
-    github: null
+    github: null,
+    githubAccount: null
   }
 
   for (const lang of ['en', 'es', 'ja', 'zh'] as const) {

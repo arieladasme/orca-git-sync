@@ -12,6 +12,7 @@ import {
   runGitAction,
   sanitizeGitError
 } from './git'
+import { ghLogins, knownAccount, repoAccount, tokenFor } from './account'
 import { headBranchFromUpstream, isGhAvailable, lookupPullRequest } from './github'
 import { actionDoneMessage, resolveLang, STRINGS, type Lang } from './i18n'
 import type {
@@ -61,6 +62,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   // Forced refreshes requested while a lookup was in flight; re-run once it finishes.
   const prForceQueued = new Set<string>()
   let lastPrError: string | null = null
+  let githubLogins: string[] = []
   let pullRequestsEnabled = true
 
   let activeWorkspaceId: string | null = null
@@ -112,6 +114,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       activeWorkspaceId,
       workspaces: list,
       languageSetting,
+      githubLogins,
       updatedAt: Date.now()
     }
   }
@@ -174,6 +177,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         ahead: 0,
         behind: 0,
         dirtyCount: 0,
+        dirtyFiles: [],
         detached: false,
         action: 'unsupported',
         busyAction,
@@ -187,6 +191,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         defaultRef: null,
         behindDefault: 0,
         aheadOfDefault: 0,
+        githubAccount: null,
         github: null
       }
     }
@@ -206,6 +211,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       ahead: inspected.ahead,
       behind: inspected.behind,
       dirtyCount: inspected.dirtyCount,
+      dirtyFiles: inspected.dirtyFiles,
       detached: inspected.detached,
       action: inspected.action,
       busyAction,
@@ -219,6 +225,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       defaultRef: inspected.defaultRef,
       behindDefault: inspected.behindDefault,
       aheadOfDefault: inspected.aheadOfDefault,
+      githubAccount: knownAccount(ws.path),
       github:
         pullRequestsEnabled && inspected.branch
           ? (prCache.get(prKey(ws.path, inspected.branch))?.github ?? null)
@@ -327,7 +334,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     try {
       // Local HEAD lets stale checks from the previous commit show as pending right after a push.
       const sha = await execGit(ws.path, ['rev-parse', 'HEAD'], 5_000).then((o) => o.trim(), () => undefined)
-      github = { pr: await lookupPullRequest(ws.path, head, sha) }
+      github = { pr: await lookupPullRequest(ws.path, head, sha, await repoToken(ws.path, ws.remoteName)) }
       lastPrError = null
     } catch (err) {
       // Not a GitHub remote, signed out, offline...: hide the feature for this branch for a while.
@@ -343,6 +350,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     applyPullRequest(workspaceId, ws.branch, github)
 
     if (prForceQueued.delete(key)) void refreshPullRequest(workspaceId, true)
+  }
+
+  /** Token of the repo's own GitHub account, or undefined to use gh's active one. */
+  async function repoToken(path: string, remoteName: string | null): Promise<string | undefined> {
+    const login = await repoAccount(path, remoteName)
+    return login ? tokenFor(login).catch(() => undefined) : undefined
   }
 
   function prunePrCache(): void {
@@ -449,7 +462,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     broadcast()
 
     try {
-      await runGitAction(current.path, resolved, current.remoteName, target)
+      // Pins the repo's GitHub account (credential helper) before git talks to the remote.
+      const ghToken = await repoToken(current.path, current.remoteName)
+      await runGitAction(current.path, resolved, current.remoteName, target, ghToken)
       // Only network sync actions refresh "last fetched"; local recovery actions don't contact the remote.
       if (resolved === 'fetch' || resolved === 'pull' || resolved === 'push' || resolved === 'publish') {
         lastFetchedByPath[current.path] = Date.now()
@@ -619,6 +634,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   )
 
   await loadPersistedFetches()
+  void ghLogins().then((l) => {
+    githubLogins = l
+    broadcast()
+  })
   await configureAutoFetch()
   await refreshAll()
 

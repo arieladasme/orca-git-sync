@@ -11,6 +11,9 @@ const state = {
   feedback: null, // { workspaceId, ok, text, expiresAt }
   commitsOpen: true,
   syncedOpen: false,
+  unpublishedOpen: false,
+  dirtyOpen: false,
+  filter: '',
   wrapDiff: true,
   selectedCommit: null, // { workspaceId, hash, loading, loadingFile, detail, error }
   armedConfirm: null // "workspaceId:action:target" of a two-step button awaiting its second click
@@ -91,6 +94,34 @@ function formatRepoTitle(ws) {
   return project
 }
 
+function logins() {
+  return (state.snapshot && state.snapshot.githubLogins) || []
+}
+
+/** Branch without a leading gh login (Orca names worktree branches `<login>/<name>`). */
+function displayBranch(branch) {
+  if (!branch) return branch
+  const slash = branch.indexOf('/')
+  return slash > 0 && logins().includes(branch.slice(0, slash)) ? branch.slice(slash + 1) : branch
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Worktree name without the project's name in it ("Ticket 241 hdr" -> "Ticket 241"); null if nothing left. */
+function worktreeLabel(ws) {
+  const project = typeof ws.project === 'string' ? ws.project.trim() : ''
+  let name = (ws.name || '').trim()
+  if (project) {
+    // "zona-promo" also matches "zona promo" in the worktree name.
+    const words = project.split(/[-_\s]+/).map(escapeRegExp).join('[-_\\s]+')
+    name = name.replace(new RegExp(`(^|\\s)${words}(?=\\s|$)`, 'ig'), ' ').replace(/\s+/g, ' ').trim()
+  }
+  if (!name || name === ws.branch || name === displayBranch(ws.branch)) return null
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
 function getPrimaryMeta(ws, s) {
   const remote = ws.remoteName || 'origin'
   switch (ws.action) {
@@ -114,7 +145,7 @@ function getPrimaryMeta(ws, s) {
     case 'diverged':
       return {
         label: s.pull(remote, ws.behind),
-        shortLabel: s.pullShort(ws.behind),
+        shortLabel: ws.action === 'diverged' ? `↓${ws.behind} ↑${ws.ahead}` : s.pullShort(ws.behind),
         icon: 'download',
         tone: ws.action === 'diverged' ? 'danger' : 'warning',
         action: 'pull'
@@ -194,7 +225,8 @@ async function runWorkspaceAction(workspaceId, action, target) {
   try {
     const result = await window.orca.plugin.request(
       'sync.runAction',
-      { workspaceId, action, target },
+      // Orca validates input as strict JSON: an undefined key is rejected as "Invalid input".
+      target === undefined ? { workspaceId, action } : { workspaceId, action, target },
       { timeoutMs: 65_000 }
     )
     state.snapshot = result.snapshot
@@ -613,12 +645,29 @@ function renderActiveSection(ws, lang, s) {
   head.appendChild(el('span', 'repo-title', title))
 
   const metaInline = el('span', 'meta-inline')
-  metaInline.appendChild(el('span', 'branch-tag', ws.branch || s.detachedHead))
+  const branchTag = el('span', 'branch-tag', displayBranch(ws.branch) || s.detachedHead)
+  if (ws.branch) branchTag.title = ws.branch
+  metaInline.appendChild(branchTag)
   if (ws.dirtyCount > 0) {
-    metaInline.appendChild(el('span', 'dirty-note', `· ${s.uncommitted(ws.dirtyCount)}`))
+    const dirty = el('button', 'dirty-note dirty-toggle', `· ${s.uncommitted(ws.dirtyCount)}`)
+    dirty.type = 'button'
+    dirty.setAttribute('aria-expanded', String(state.dirtyOpen))
+    dirty.addEventListener('click', () => {
+      state.dirtyOpen = !state.dirtyOpen
+      render()
+    })
+    metaInline.appendChild(dirty)
+  }
+  if (ws.githubAccount) {
+    const account = el('span', 'dirty-note', `· @${ws.githubAccount}`)
+    account.title = s.accountTooltip
+    metaInline.appendChild(account)
   }
   head.appendChild(metaInline)
   zone.appendChild(head)
+  if (state.dirtyOpen && ws.dirtyFiles && ws.dirtyFiles.length > 0) {
+    zone.appendChild(renderDirtyFiles(ws, s))
+  }
 
   const remote = ws.remoteName || 'origin'
   const primary = getPrimaryMeta(ws, s)
@@ -628,23 +677,18 @@ function renderActiveSection(ws, lang, s) {
   if (ws.action === 'diverged') {
     const callout = el('div', 'callout danger')
     callout.appendChild(el('div', 'callout-title', s.divergedTitle))
-    callout.appendChild(el('div', '', s.divergedBody(ws.behind, ws.ahead)))
-    const pullBtn = el('button', 'btn-ghost')
+    callout.appendChild(el('div', 'diverged-counts', s.divergedCounts(ws.behind, ws.ahead)))
+    const pullBtn = el('button', 'btn-primary warning')
     pullBtn.type = 'button'
     pullBtn.disabled = isBusy
     pullBtn.appendChild(svgIcon(busy === 'pull' ? 'refresh' : 'download', busy === 'pull'))
-    pullBtn.appendChild(document.createTextNode(busy === 'pull' ? s.busyShort.pull : primary.label))
+    pullBtn.appendChild(document.createTextNode(busy === 'pull' ? s.busy.pull : primary.label))
     pullBtn.addEventListener('click', () => runWorkspaceAction(ws.workspaceId, 'pull'))
     callout.appendChild(pullBtn)
-    const fetchBtn = el('button', 'btn-ghost')
-    fetchBtn.type = 'button'
-    fetchBtn.disabled = isBusy
-    fetchBtn.appendChild(svgIcon('refresh', busy === 'fetch'))
-    fetchBtn.appendChild(
-      document.createTextNode(busy === 'fetch' ? s.busyShort.fetch : s.fetch(remote))
-    )
-    fetchBtn.addEventListener('click', () => runWorkspaceAction(ws.workspaceId, 'fetch'))
-    callout.appendChild(fetchBtn)
+    const help = el('details', 'callout-help')
+    help.appendChild(el('summary', '', s.divergedHelp))
+    help.appendChild(el('div', '', s.divergedExplain))
+    callout.appendChild(help)
     zone.appendChild(callout)
   } else if (ws.action === 'conflicted') {
     zone.appendChild(renderConflicts(ws, s))
@@ -672,10 +716,12 @@ function renderActiveSection(ws, lang, s) {
   const hasOkFeedback = state.feedback && state.feedback.workspaceId === ws.workspaceId && state.feedback.ok
   const statusText = hasOkFeedback
     ? state.feedback.text
-    : s.lastFetched(i18n.formatRelative(ws.lastFetchedAt, lang))
+    : ws.lastFetchedAt
+      ? s.lastFetched(i18n.formatRelative(ws.lastFetchedAt, lang))
+      : s.notFetchedYet
   subRow.appendChild(el('span', `sub-status${hasOkFeedback ? ' ok' : ''}`, statusText))
 
-  if (ws.remoteName && primary && primary.action !== 'fetch' && ws.action !== 'diverged') {
+  if (ws.remoteName && primary && primary.action !== 'fetch') {
     const fetchGhost = el('button', 'btn-ghost')
     fetchGhost.type = 'button'
     fetchGhost.disabled = isBusy
@@ -784,16 +830,43 @@ function renderActiveSection(ws, lang, s) {
   return frag
 }
 
-function renderRepoRow(ws, s, compactFetch) {
-  const row = el('div', 'repo-row')
+function renderDirtyFiles(ws, s) {
+  const list = el('div', 'file-list dirty-list')
+  for (const file of ws.dirtyFiles) {
+    const row = el('div', 'file-item')
+    const left = el('span', 'file-left')
+    const code = file.status === '?' ? 'A' : file.status
+    left.appendChild(el('span', `file-status ${code}`, file.status))
+    const path = el('span', 'file-path', file.path)
+    path.title = file.path
+    left.appendChild(path)
+    row.appendChild(left)
+    list.appendChild(row)
+  }
+  const hidden = ws.dirtyCount - ws.dirtyFiles.length
+  if (hidden > 0) list.appendChild(el('div', 'file-item more-files', s.moreFiles(hidden)))
+  return list
+}
+
+/** `grouped`: the row sits under its project's heading, so the project name is left out. */
+function renderRepoRow(ws, s, compactFetch, grouped) {
+  const row = el('div', `repo-row${grouped ? ' grouped' : ''}`)
   const info = el('div', 'repo-info')
-  const name = el('span', 'repo-name', formatRepoTitle(ws))
+  const label = worktreeLabel(ws)
+  const branchText = displayBranch(ws.branch) || s.detachedHead
+  const project = (ws.project || '').trim() || ws.name
+  const title = grouped ? label || branchText : label ? `${project} · ${label}` : project
+  const name = el('span', 'repo-name', title)
   const rowBadge = ws.github && ws.github.pr ? checksBadge(ws.github.pr, s) : null
   if (rowBadge) name.appendChild(rowBadge)
   info.appendChild(name)
-  const branchText = ws.branch || s.detachedHead
-  const sub = ws.dirtyCount > 0 ? `${branchText} · ${s.uncommitted(ws.dirtyCount)}` : branchText
-  info.appendChild(el('span', 'repo-sub', sub))
+  const subParts = grouped && !label ? [] : [branchText]
+  if (ws.dirtyCount > 0) subParts.push(s.uncommitted(ws.dirtyCount))
+  if (subParts.length > 0) {
+    const sub = el('span', 'repo-sub', subParts.join(' · '))
+    if (ws.branch) sub.title = ws.branch
+    info.appendChild(sub)
+  }
   row.appendChild(info)
 
   const primary = getPrimaryMeta(ws, s)
@@ -812,9 +885,11 @@ function renderRepoRow(ws, s, compactFetch) {
     row.appendChild(iconBtn)
   } else if (primary) {
     const btn = el('button', `btn-mini ${primary.tone}`)
+    if (ws.action === 'diverged') btn.title = s.divergedTitle
     btn.type = 'button'
     btn.disabled = isBusy
-    btn.appendChild(svgIcon(busy ? 'refresh' : primary.icon, Boolean(busy)))
+    // The diverged label already carries its arrows.
+    if (busy || ws.action !== 'diverged') btn.appendChild(svgIcon(busy ? 'refresh' : primary.icon, Boolean(busy)))
     btn.appendChild(document.createTextNode(busy ? s.busyShort[busy] : primary.shortLabel))
     btn.addEventListener('click', () => runWorkspaceAction(ws.workspaceId, primary.action))
     row.appendChild(btn)
@@ -822,7 +897,7 @@ function renderRepoRow(ws, s, compactFetch) {
     row.appendChild(
       el(
         'span',
-        'repo-muted-tag',
+        `repo-muted-tag${ws.action === 'conflicted' ? ' danger' : ''}`,
         ws.action === 'no-remote'
           ? s.noRemoteShort
           : ws.action === 'conflicted'
@@ -837,6 +912,8 @@ function renderRepoRow(ws, s, compactFetch) {
 
 function render() {
   const { lang, s } = t()
+  // render() rebuilds the DOM; keep typing in the filter box uninterrupted.
+  const filterHadFocus = document.activeElement && document.activeElement.id === 'repo-filter'
   root.replaceChildren()
 
   const header = el('header', 'header')
@@ -874,43 +951,108 @@ function render() {
   const others = snap.workspaces.filter(
     (w) => w.workspaceId !== (active && active.workspaceId) && w.supported && w.isGitRepo
   )
-  const pendingOthers = others.filter(isPendingWorkspace)
-  const syncedOthers = others.filter((w) => !isPendingWorkspace(w))
+  if (others.length > FILTER_MIN_REPOS) root.appendChild(renderFilter(s))
+  const query = others.length > FILTER_MIN_REPOS ? state.filter.trim().toLowerCase() : ''
+  const shown = query
+    ? others.filter((w) => [w.project, w.name, w.branch].some((v) => v && v.toLowerCase().includes(query)))
+    : others
 
-  if (pendingOthers.length > 0) {
-    const sec = el('section', 'section')
-    const bar = el('div', 'section-bar')
-    bar.appendChild(el('span', '', s.otherPending))
-    bar.appendChild(el('span', 'count-num', String(pendingOthers.length)))
-    sec.appendChild(bar)
-
-    const list = el('div', 'repo-list')
-    for (const ws of pendingOthers) list.appendChild(renderRepoRow(ws, s, false))
-    sec.appendChild(list)
-    root.appendChild(sec)
+  const attention = []
+  const toSync = []
+  const unpublished = []
+  const upToDate = []
+  for (const ws of shown) {
+    if (ws.action === 'diverged' || ws.action === 'conflicted' || ws.autostash || ws.lastError) attention.push(ws)
+    else if (ws.action === 'push' || ws.action === 'pull') toSync.push(ws)
+    else if (ws.action === 'publish') unpublished.push(ws)
+    else upToDate.push(ws)
   }
 
-  if (syncedOthers.length > 0) {
-    const sec = el('section', 'section')
-    const toggle = el('button', 'section-toggle')
-    toggle.type = 'button'
-    const left = el('span', 'toggle-left')
-    left.appendChild(svgIcon(state.syncedOpen ? 'chevron-down' : 'chevron-right'))
-    left.appendChild(document.createTextNode(s.otherUpToDate(syncedOthers.length)))
-    toggle.appendChild(left)
-    toggle.addEventListener('click', () => {
-      state.syncedOpen = !state.syncedOpen
-      render()
-    })
-    sec.appendChild(toggle)
+  if (query && shown.length === 0) root.appendChild(el('div', 'empty', s.noMatches))
+  if (attention.length > 0) root.appendChild(renderFixedSection(s.needsAttention, attention, s, 'attention'))
+  if (toSync.length > 0) root.appendChild(renderFixedSection(s.toSync, toSync, s))
+  // While filtering, collapsed sections open so matches are visible.
+  if (unpublished.length > 0) {
+    root.appendChild(renderToggleSection(s.unpublished(unpublished.length), unpublished, s, 'unpublishedOpen', Boolean(query), false))
+  }
+  if (upToDate.length > 0) {
+    root.appendChild(renderToggleSection(s.otherUpToDate(upToDate.length), upToDate, s, 'syncedOpen', Boolean(query), true))
+  }
 
-    if (state.syncedOpen) {
-      const list = el('div', 'repo-list')
-      for (const ws of syncedOthers) list.appendChild(renderRepoRow(ws, s, true))
-      sec.appendChild(list)
+  if (filterHadFocus) {
+    const input = document.getElementById('repo-filter')
+    if (input) {
+      input.focus()
+      input.setSelectionRange(input.value.length, input.value.length)
     }
-    root.appendChild(sec)
   }
+}
+
+const FILTER_MIN_REPOS = 15
+
+function renderFilter(s) {
+  const input = el('input', 'repo-filter')
+  input.id = 'repo-filter'
+  input.type = 'search'
+  input.placeholder = s.filterPlaceholder
+  input.setAttribute('aria-label', s.filterPlaceholder)
+  input.value = state.filter
+  input.addEventListener('input', () => {
+    state.filter = input.value
+    render()
+  })
+  return input
+}
+
+/** Rows grouped under a project heading when a project has several of them in the list. */
+function renderRepoList(list, s, compactFetch) {
+  const box = el('div', 'repo-list')
+  const byProject = new Map()
+  for (const ws of list) {
+    const key = (ws.project || '').trim() || ws.name
+    if (!byProject.has(key)) byProject.set(key, [])
+    byProject.get(key).push(ws)
+  }
+  for (const [project, items] of byProject) {
+    const grouped = items.length > 1
+    if (grouped) {
+      const head = el('div', 'project-head')
+      head.appendChild(el('span', '', project))
+      head.appendChild(el('span', 'count-num', String(items.length)))
+      box.appendChild(head)
+    }
+    for (const ws of items) box.appendChild(renderRepoRow(ws, s, compactFetch, grouped))
+  }
+  return box
+}
+
+function renderFixedSection(title, list, s, tone) {
+  const sec = el('section', 'section')
+  const bar = el('div', `section-bar${tone ? ` ${tone}` : ''}`)
+  bar.appendChild(el('span', '', title))
+  bar.appendChild(el('span', 'count-num', String(list.length)))
+  sec.appendChild(bar)
+  sec.appendChild(renderRepoList(list, s, false))
+  return sec
+}
+
+function renderToggleSection(title, list, s, openKey, forceOpen, compactFetch) {
+  const open = forceOpen || state[openKey]
+  const sec = el('section', 'section')
+  const toggle = el('button', 'section-toggle')
+  toggle.type = 'button'
+  toggle.setAttribute('aria-expanded', String(open))
+  const left = el('span', 'toggle-left')
+  left.appendChild(svgIcon(open ? 'chevron-down' : 'chevron-right'))
+  left.appendChild(document.createTextNode(title))
+  toggle.appendChild(left)
+  toggle.addEventListener('click', () => {
+    state[openKey] = !state[openKey]
+    render()
+  })
+  sec.appendChild(toggle)
+  if (open) sec.appendChild(renderRepoList(list, s, compactFetch))
+  return sec
 }
 
 window.orca.plugin.on('sync.updated', (next) => {
