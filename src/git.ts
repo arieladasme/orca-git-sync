@@ -9,6 +9,7 @@ import { formatRelativeTime, STRINGS, type Lang } from './i18n'
 import type {
   CommitDetail,
   CommitFileChange,
+  DirtyFile,
   CommitFileDiff,
   CommitFileStatus,
   DiffLine,
@@ -27,6 +28,7 @@ const NETWORK_TIMEOUT_MS = 60_000
 const MAX_BUFFER_BYTES = 2 * 1024 * 1024
 const MAX_DIFF_CHARS = 40_000
 const MAX_DIFF_LINES = 500
+const MAX_DIRTY_FILES = 50
 const SAFE_REMOTE_PATTERN = /^[A-Za-z0-9._-]+$/
 const SAFE_HASH_PATTERN = /^[0-9a-f]{4,40}$/i
 
@@ -45,6 +47,7 @@ export type ParsedStatusV2 = {
   ahead: number
   behind: number
   dirtyCount: number
+  dirtyFiles: DirtyFile[]
   detached: boolean
   conflictedFiles: string[]
 }
@@ -57,6 +60,7 @@ export type RepoInspection = {
   ahead: number
   behind: number
   dirtyCount: number
+  dirtyFiles: DirtyFile[]
   detached: boolean
   action: SyncAction
   pendingCommits: PendingCommit[]
@@ -110,6 +114,7 @@ export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
   let ahead = 0
   let behind = 0
   let dirtyCount = 0
+  const dirtyFiles: DirtyFile[] = []
   let detached = false
   const conflictedFiles: string[] = []
 
@@ -165,10 +170,19 @@ export function parsePorcelainV2(stdout: string): ParsedStatusV2 {
       rawLine.startsWith('? ')
     ) {
       dirtyCount += 1
+      if (dirtyFiles.length < MAX_DIRTY_FILES) {
+        // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>; 2 adds <score> before the path.
+        const fields = rawLine.split(' ')
+        const kind = rawLine[0]
+        const path = kind === '?' ? rawLine.slice(2) : fields.slice(kind === '1' ? 8 : kind === '2' ? 9 : 10).join(' ')
+        const xy = fields[1] ?? ''
+        const status = kind === '?' ? '?' : kind === 'u' ? 'U' : xy[0] !== '.' ? xy[0] : xy[1]
+        if (path) dirtyFiles.push({ status, path })
+      }
     }
   }
 
-  return { oid, branch, upstream, ahead, behind, dirtyCount, detached, conflictedFiles }
+  return { oid, branch, upstream, ahead, behind, dirtyCount, dirtyFiles, detached, conflictedFiles }
 }
 
 /** GitHub Desktop-style sync state machine. */
@@ -398,6 +412,7 @@ async function assertNoConflicts(repoPath: string, operationLabel: string): Prom
 }
 
 const NO_EXTRAS = {
+  dirtyFiles: [],
   conflictedFiles: [],
   operation: null,
   autostash: null,
@@ -464,6 +479,7 @@ export async function inspectGitRepo(repoPath: string): Promise<RepoInspection> 
       ahead: parsed.ahead,
       behind: parsed.behind,
       dirtyCount: parsed.dirtyCount,
+      dirtyFiles: parsed.dirtyFiles,
       detached: parsed.detached,
       action,
       pendingCommits,
@@ -678,12 +694,14 @@ export async function inspectCommitDetail(repoPath: string, hash: string): Promi
 /**
  * Runs a sync or local recovery action on the local repo. Never uses --force.
  * `target` is the file path for resolve actions and the stash hash for stash actions.
+ * `ghToken` is the repo's own GitHub account token for gh calls (create-pr).
  */
 export async function runGitAction(
   repoPath: string,
   action: RunnableGitAction,
   remoteName: string | null,
-  target?: string
+  target?: string,
+  ghToken?: string
 ): Promise<void> {
   const remote = isSafeRemoteName(remoteName) ? remoteName : 'origin'
 
@@ -802,7 +820,7 @@ export async function runGitAction(
       ).trim()
       const head = headBranchFromUpstream(upstream, remote)
       if (!head) throw new Error('Publish this branch to the default remote first.')
-      await createPullRequest(repoPath, head, defaultRef.slice(remote.length + 1))
+      await createPullRequest(repoPath, head, defaultRef.slice(remote.length + 1), ghToken)
       return
     }
     case 'undo-commit': {

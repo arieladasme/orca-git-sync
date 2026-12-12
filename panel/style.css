@@ -889,3 +889,118 @@ button:disabled {
 .checks-pending {
   color: var(--warn);
 }
+
+/* Row buttons are outlined: only the active repo's primary button is filled. */
+.repo-row .btn-mini.accent {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  color: var(--primary);
+}
+
+.repo-row .btn-mini.accent:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  filter: none;
+}
+
+.btn-mini.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.repo-muted-tag.danger {
+  color: var(--danger);
+}
+
+.section-bar.attention {
+  color: var(--danger);
+}
+
+/* Project heading inside a list; its rows are indented under it. */
+.project-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 2px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 42%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.project-head:first-child {
+  border-top: 0;
+}
+
+.repo-row.grouped {
+  padding-left: 22px;
+  border-top: 0;
+}
+
+.repo-row.grouped .repo-name {
+  font-weight: 500;
+}
+
+.repo-filter {
+  margin: 8px 12px 2px;
+  width: calc(100% - 24px);
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+}
+
+.repo-filter::placeholder {
+  color: var(--muted);
+}
+
+.dirty-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.dirty-toggle:hover {
+  text-decoration-style: solid;
+}
+
+.dirty-list {
+  max-height: 160px;
+  background: var(--bg);
+}
+
+.dirty-list .file-item {
+  cursor: default;
+}
+
+.more-files {
+  color: var(--muted);
+}
+
+.diverged-counts {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.callout-help summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+}
+
+.callout-help summary:hover {
+  color: var(--fg);
+}
+
+.callout-help > div {
+  margin-top: 4px;
+  color: var(--muted);
+}

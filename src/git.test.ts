@@ -53,6 +53,10 @@ test('parsePorcelainV2 extracts branch, upstream, ahead/behind and modified file
   assert.equal(parsed.ahead, 3)
   assert.equal(parsed.behind, 1)
   assert.equal(parsed.dirtyCount, 2)
+  assert.deepEqual(parsed.dirtyFiles, [
+    { status: 'M', path: 'src/a.ts' },
+    { status: '?', path: 'new.txt' }
+  ])
   assert.equal(parsed.detached, false)
   assert.equal(computeSyncAction(parsed, 'origin'), 'diverged')
 })
@@ -65,6 +69,7 @@ test('computeSyncAction covers the GitHub Desktop-style state machine', () => {
     ahead: 0,
     behind: 0,
     dirtyCount: 0,
+    dirtyFiles: [],
     detached: false,
     conflictedFiles: [] as string[]
   }
@@ -109,6 +114,7 @@ test('buildStatusBarView reflects text, icon and tone per state', () => {
     ahead: 2,
     behind: 0,
     dirtyCount: 0,
+    dirtyFiles: [],
     detached: false,
     action: 'push' as const,
     busyAction: null,
@@ -122,7 +128,8 @@ test('buildStatusBarView reflects text, icon and tone per state', () => {
     defaultRef: null,
     behindDefault: 0,
     aheadOfDefault: 0,
-    github: null
+    github: null,
+    githubAccount: null
   }
 
   const pushView = buildStatusBarView(base)
@@ -510,6 +517,10 @@ test('parsePorcelainV2 lists unmerged paths as conflicted', () => {
   )
   assert.deepEqual(nul.conflictedFiles, ['café.txt'])
   assert.equal(nul.dirtyCount, 2, 'the origPath record after a rename is not counted')
+  assert.deepEqual(nul.dirtyFiles, [
+    { status: 'U', path: 'café.txt' },
+    { status: 'R', path: 'new.txt' }
+  ])
 })
 
 test('undo-commit soft-resets an unpushed commit and refuses a pushed one', async () => {

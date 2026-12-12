@@ -30,6 +30,9 @@ export type PullRequestInfo = {
   pending: number
 }
 
+/** `status`: `?` untracked, `U` conflicted, else the porcelain letter (M, A, D, R, C, T). */
+export type DirtyFile = { status: string; path: string }
+
 export type StashEntry = {
   hash: string
   timestampMs: number
@@ -110,6 +113,8 @@ export type WorkspaceSyncState = {
   ahead: number
   behind: number
   dirtyCount: number
+  /** First uncommitted files (capped), for the panel's expandable list. */
+  dirtyFiles: DirtyFile[]
   detached: boolean
   action: SyncAction
   busyAction: RunnableGitAction | null
@@ -134,12 +139,16 @@ export type WorkspaceSyncState = {
    * `{ pr: null }` = GitHub repo with no PR for this branch yet (offer to create one).
    */
   github: { pr: PullRequestInfo | null } | null
+  /** GitHub account this repo syncs with (`git config orca-sync.account`); null = gh's active one. */
+  githubAccount: string | null
 }
 
 export type SyncSnapshot = {
   activeWorkspaceId: string | null
   workspaces: WorkspaceSyncState[]
   languageSetting: 'auto' | 'en' | 'es' | 'ja' | 'zh'
+  /** gh logins on github.com; the panel drops them as branch prefixes (`login/name`). */
+  githubLogins: string[]
   updatedAt: number
 }
 
