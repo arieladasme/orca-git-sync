@@ -659,7 +659,7 @@ function renderActiveSection(ws, lang, s) {
     metaInline.appendChild(dirty)
   }
   if (ws.githubAccount) {
-    const account = el('span', 'dirty-note', `· @${ws.githubAccount}`)
+    const account = el('span', 'account-note', `· @${ws.githubAccount}`)
     account.title = s.accountTooltip
     metaInline.appendChild(account)
   }

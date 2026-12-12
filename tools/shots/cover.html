@@ -1,0 +1,34 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+body{margin:0;width:1280px;height:720px;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;color:#e6edf3;position:relative;
+ background:radial-gradient(900px 600px at 0% 100%,#132033 0%,transparent 60%),radial-gradient(800px 500px at 100% 0%,#10241a 0%,transparent 55%),#0b0e14}
+.brand{position:absolute;left:52px;top:136px;display:flex;gap:12px;align-items:center}
+.logo{width:38px;height:38px;border-radius:9px;background:#161b22;border:1px solid rgba(240,246,252,.14);display:grid;place-items:center}
+.brand b{display:block;font-size:16px;font-weight:700;color:#f0f6fc}
+.brand small{display:block;font-size:11px;letter-spacing:.12em;color:#8b949e}
+h1{position:absolute;left:52px;top:196px;margin:0;font:900 46px/1.13 'Segoe UI Black','Segoe UI',system-ui;letter-spacing:-.02em;color:#f0f6fc;width:600px}
+h1 em{font-style:normal;color:#3fb950}
+p.lead{position:absolute;left:52px;top:372px;margin:0;width:500px;font-size:17px;line-height:1.5;color:#9aa4b2}
+p.lead b{color:#e6edf3;font-weight:600}
+.chips{position:absolute;left:52px;top:470px;display:flex;gap:8px;width:700px}
+.chip{display:flex;align-items:center;gap:8px;height:32px;padding:0 13px;border-radius:16px;background:#161b22;border:1px solid rgba(240,246,252,.12);font-size:13px;font-weight:600}
+.chip:before{content:'';width:7px;height:7px;border-radius:50%;background:#3fb950}
+.cmd{position:absolute;left:52px;top:524px;height:42px;display:flex;align-items:center;gap:10px;padding:0 16px;border-radius:8px;background:#111622;border:1px solid rgba(240,246,252,.12);font:13px Consolas,monospace}
+.cmd i{font-style:normal;color:#3fb950}
+.foot{position:absolute;left:52px;top:590px;font:11.5px Consolas,monospace;color:#6e7681}
+iframe{position:absolute;left:730px;top:80px;width:415px;height:583px;border:1px solid rgba(240,246,252,.16);border-radius:10px;background:#131722;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.badge{position:absolute;right:66px;top:46px;height:32px;display:flex;align-items:center;gap:6px;padding:0 13px;border-radius:16px;background:#0f1f17;border:1px solid rgba(63,185,80,.45);color:#3fb950;font-size:12px;font-weight:600}
+.bar{position:absolute;left:648px;top:658px;height:44px;display:flex;align-items:center;gap:12px;padding:0 12px 0 13px;border-radius:9px;background:#161b22;border:1px solid rgba(63,185,80,.45);font-size:12.5px;color:#9aa4b2}
+.bar b{height:26px;display:flex;align-items:center;padding:0 9px;border-radius:5px;background:#238636;color:#fff;font-size:12.5px}
+</style></head><body>
+<div class="brand"><div class="logo"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="#e6edf3" stroke-width="1.6" stroke-linecap="round"><path d="M5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM11 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6.5v6M5 9.5c0-1.5 1.5-2 3-2s3-.5 3-2" stroke="#3fb950"/></svg></div>
+<div><b>Origin Sync</b><small>PLUGIN FOR ORCA</small></div></div>
+<h1>Push, pull and inspect<br>commits,<br><em>without leaving Orca.</em></h1>
+<p class="lead">Inspired by GitHub Desktop's smart sync button. <b>One-click Fetch, Push, Pull, Publish</b>, repos sorted by urgency and <b>one GitHub account per repo</b> across all your local workspaces.</p>
+<div class="chips"><span class="chip">Status bar button</span><span class="chip">Repos by urgency</span><span class="chip">Account per repo</span><span class="chip">EN · ES · JA · ZH</span></div>
+<div class="cmd"><i>$</i> orca plugin install arieladasme/orca-git-sync</div>
+<div class="foot">uses your local git credentials · never force-pushes · zero tokens stored</div>
+<div class="badge">● Auto-refreshes when agents finish</div>
+<iframe src="panel.html?scene=overview&theme=dark&lang=en"></iframe>
+<div class="bar"><b>↑ Push origin ↑2</b>Status bar · 1-click sync</div>
+</body></html>

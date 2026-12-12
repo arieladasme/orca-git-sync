@@ -99,6 +99,8 @@ orca plugin test .
 orca plugin dev watch .
 ```
 
+`images/cover.png` and `images/screenshot-panel.png` are rendered from the real panel with demo data: `python tools/shots/render.py` (needs Playwright and Chrome).
+
 ## License
 
 [MIT](LICENSE)
