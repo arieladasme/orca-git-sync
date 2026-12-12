@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "git-sync",
   "name": "Origin Sync",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Inspired by GitHub Desktop: a smart sync button in Orca's status bar and sidebar for one-click Fetch, Push, Pull and Publish across local workspaces, repos sorted by urgency and grouped by project, one GitHub account per repo without gh auth switch, PRs with CI checks, inline word-level commit diffs, and auto-refresh when agents finish. English, Español, 日本語, 中文. Not affiliated with GitHub.",
   "author": {
     "name": "Ariel Adasme",
@@ -15,13 +15,13 @@
   "icon": "images/icon.png",
   "cover": {
     "path": "images/cover.png",
-    "alt": "Origin Sync in Orca: status bar push button, compact sidebar panel with Push origin button, changed files list and inline word-level diff viewer."
+    "alt": "Origin Sync in Orca: status bar push button and sidebar with the active repo, its GitHub account, PR and pending commits, plus repos sorted by urgency."
   },
   "screenshots": [
     {
       "path": "images/screenshot-panel.png",
-      "alt": "Origin Sync sidebar in dark theme, light theme, and Japanese localization showing active workspace, multi-repo pending actions, and up-to-date list.",
-      "caption": "Dark, light, and localized (EN, ES, JA, ZH) multi-workspace overview"
+      "alt": "Origin Sync sidebar in dark, light and Japanese: repos sorted by urgency and grouped by project, and a diverged branch explained with its uncommitted files.",
+      "caption": "Repos sorted by urgency, diverged branches explained, dark, light and localized"
     },
     {
       "path": "images/screenshot-diff.png",
