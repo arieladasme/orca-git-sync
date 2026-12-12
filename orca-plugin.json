@@ -3,8 +3,8 @@
   "manifestVersion": 2,
   "id": "git-sync",
   "name": "Origin Sync",
-  "version": "0.3.2",
-  "description": "Inspired by GitHub Desktop: a smart sync button in Orca's status bar and sidebar for one-click Fetch, Push, Pull and Publish across local workspaces, inline word-level commit diffs, and auto-refresh when agents finish. English, Español, 日本語, 中文. Not affiliated with GitHub.",
+  "version": "0.4.0",
+  "description": "Inspired by GitHub Desktop: a smart sync button in Orca's status bar and sidebar for one-click Fetch, Push, Pull and Publish across local workspaces, repos sorted by urgency and grouped by project, one GitHub account per repo without gh auth switch, PRs with CI checks, inline word-level commit diffs, and auto-refresh when agents finish. English, Español, 日本語, 中文. Not affiliated with GitHub.",
   "author": {
     "name": "Ariel Adasme",
     "url": "https://github.com/arieladasme"
