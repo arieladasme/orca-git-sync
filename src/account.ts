@@ -1,5 +1,6 @@
 // Per-repo GitHub account: lets each repo sync with its own gh account without `gh auth switch`
 // (the active account is global, so switching it races with agents working in other repos).
+// Nothing is written to the repo: the helper travels as `-c` flags on the plugin's own git calls.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { execGit, isSafeRemoteName } from './git'
@@ -76,13 +77,11 @@ function ghPath(): Promise<string> {
   return ghPathPromise as Promise<string>
 }
 
-async function installHelper(repoPath: string, login: string): Promise<void> {
+/** `git -c` flags that make one git command authenticate github.com as `login`; the repo config is untouched. */
+export async function credentialArgs(login: string): Promise<string[]> {
   const helper = buildCredentialHelper(await ghPath(), login)
-  await execGit(repoPath, ['config', '--local', '--unset-all', HELPER_KEY], 5_000).catch(() => '')
-  // The empty entry drops the global helpers (gh's, which only knows the active account).
-  await execGit(repoPath, ['config', '--local', '--add', HELPER_KEY, ''], 5_000)
-  await execGit(repoPath, ['config', '--local', '--add', HELPER_KEY, helper], 5_000)
-  await execGit(repoPath, ['config', '--local', ACCOUNT_CONFIG_KEY, login], 5_000)
+  // The empty value drops the configured helpers (gh's, which only knows the active account).
+  return ['-c', `${HELPER_KEY}=`, '-c', `${HELPER_KEY}=${helper}`]
 }
 
 let loginsPromise: Promise<string[]> | null = null
@@ -111,29 +110,21 @@ async function detectAccount(slug: string): Promise<string | null> {
 }
 
 async function resolve(repoPath: string, remoteName: string | null): Promise<string | null> {
+  // Read-only: `git config orca-sync.account <login>` is the user's manual pin.
   const pinned = (await execGit(repoPath, ['config', '--get', ACCOUNT_CONFIG_KEY], 5_000).catch(() => '')).trim()
-  if (isSafeLogin(pinned)) {
-    // Pinned by hand (or the helper was removed): make git follow it too.
-    const helpers = await execGit(repoPath, ['config', '--local', '--get-all', HELPER_KEY], 5_000).catch(() => '')
-    if (!helpers.includes(`--user ${pinned})`)) await installHelper(repoPath, pinned)
-    return pinned
-  }
+  if (isSafeLogin(pinned)) return pinned
   const remote = isSafeRemoteName(remoteName) ? remoteName : 'origin'
   const url = await execGit(repoPath, ['remote', 'get-url', remote], 5_000).catch(() => '')
   const slug = parseGitHubRemote(url)
-  if (!slug) return null
-  const login = await detectAccount(slug)
-  if (login) await installHelper(repoPath, login)
-  return login
+  return slug ? detectAccount(slug) : null
 }
 
 type CacheEntry = { login: Promise<string | null>; value: string | null; expires: number }
 const cache = new Map<string, CacheEntry>()
 
 /**
- * GitHub account pinned to this repo (`git config orca-sync.account`). When unset and gh holds
- * several accounts, detects the first with access and pins it with a repo-local credential helper,
- * so terminal git and agents in the repo use it too. null = use git's and gh's defaults.
+ * GitHub account for this repo: the manual pin (`git config orca-sync.account`), else, when gh holds
+ * several accounts, the first with access (kept in memory only). null = use git's and gh's defaults.
  */
 export function repoAccount(repoPath: string, remoteName: string | null): Promise<string | null> {
   const hit = cache.get(repoPath)

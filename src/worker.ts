@@ -12,7 +12,7 @@ import {
   runGitAction,
   sanitizeGitError
 } from './git'
-import { ghLogins, knownAccount, repoAccount, tokenFor } from './account'
+import { credentialArgs, ghLogins, knownAccount, repoAccount, tokenFor } from './account'
 import { headBranchFromUpstream, isGhAvailable, lookupPullRequest } from './github'
 import { actionDoneMessage, resolveLang, STRINGS, type Lang } from './i18n'
 import type {
@@ -358,6 +358,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return login ? tokenFor(login).catch(() => undefined) : undefined
   }
 
+  /** `git -c` flags for the repo's own account; [] keeps git's configured credentials. */
+  async function repoGitAuth(path: string, remoteName: string | null): Promise<string[]> {
+    const login = await repoAccount(path, remoteName)
+    return login ? credentialArgs(login).catch(() => []) : []
+  }
+
   function prunePrCache(): void {
     const cutoff = Date.now() - PR_CACHE_MAX_AGE_MS
     for (const [key, entry] of prCache) {
@@ -462,9 +468,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     broadcast()
 
     try {
-      // Pins the repo's GitHub account (credential helper) before git talks to the remote.
+      // The repo's own GitHub account, used for this command only (nothing is written to the repo).
       const ghToken = await repoToken(current.path, current.remoteName)
-      await runGitAction(current.path, resolved, current.remoteName, target, ghToken)
+      const gitAuth = await repoGitAuth(current.path, current.remoteName)
+      await runGitAction(current.path, resolved, current.remoteName, target, ghToken, gitAuth)
       // Only network sync actions refresh "last fetched"; local recovery actions don't contact the remote.
       if (resolved === 'fetch' || resolved === 'pull' || resolved === 'push' || resolved === 'publish') {
         lastFetchedByPath[current.path] = Date.now()

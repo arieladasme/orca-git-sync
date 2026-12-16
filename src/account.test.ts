@@ -1,6 +1,6 @@
 // Unit tests for remote parsing, gh account listing and the credential helper text (no gh needed).
 import { assert, test } from 'orca/testing'
-import { buildCredentialHelper, isSafeLogin, parseGhAccounts, parseGitHubRemote } from './account'
+import { buildCredentialHelper, credentialArgs, isSafeLogin, parseGhAccounts, parseGitHubRemote } from './account'
 
 test('parseGitHubRemote reads https and ssh github.com remotes only', () => {
   assert.equal(parseGitHubRemote('https://github.com/acme/hdr.git\n'), 'acme/hdr')
@@ -30,4 +30,12 @@ test('buildCredentialHelper pins the login and refuses unsafe ones', () => {
   assert.ok(helper.includes('echo username=acme-dev;'))
   assert.equal(isSafeLogin('$(evil)'), false)
   assert.throws(() => buildCredentialHelper('gh', 'a b'))
+})
+
+test('credentialArgs resets helpers and adds the login helper as git -c flags', async () => {
+  const args = await credentialArgs('acme-dev')
+  assert.equal(args.length, 4)
+  assert.equal(args[0], '-c')
+  assert.equal(args[1], 'credential.https://github.com.helper=')
+  assert.ok(args[3].includes('--user acme-dev)'))
 })

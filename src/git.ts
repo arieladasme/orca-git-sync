@@ -210,8 +210,8 @@ export function resolvePrimaryAction(action: SyncAction): RunnableGitAction | nu
   return null
 }
 
-export async function execGit(cwd: string, args: string[], timeoutMs: number): Promise<string> {
-  const { stdout } = await execFileAsync('git', args, {
+export async function execGit(cwd: string, args: string[], timeoutMs: number, prefix: string[] = []): Promise<string> {
+  const { stdout } = await execFileAsync('git', [...prefix, ...args], {
     cwd,
     env: SAFE_GIT_ENV,
     timeout: timeoutMs,
@@ -694,30 +694,32 @@ export async function inspectCommitDetail(repoPath: string, hash: string): Promi
 /**
  * Runs a sync or local recovery action on the local repo. Never uses --force.
  * `target` is the file path for resolve actions and the stash hash for stash actions.
- * `ghToken` is the repo's own GitHub account token for gh calls (create-pr).
+ * `ghToken` is the repo's own GitHub account token for gh calls (create-pr); `gitAuth` holds the
+ * `git -c` flags that authenticate network commands as that account.
  */
 export async function runGitAction(
   repoPath: string,
   action: RunnableGitAction,
   remoteName: string | null,
   target?: string,
-  ghToken?: string
+  ghToken?: string,
+  gitAuth: string[] = []
 ): Promise<void> {
   const remote = isSafeRemoteName(remoteName) ? remoteName : 'origin'
 
   switch (action) {
     case 'fetch':
-      await execGit(repoPath, ['fetch', '--prune', remote], NETWORK_TIMEOUT_MS)
+      await execGit(repoPath, ['fetch', '--prune', remote], NETWORK_TIMEOUT_MS, gitAuth)
       return
     case 'push':
-      await execGit(repoPath, ['push'], NETWORK_TIMEOUT_MS)
+      await execGit(repoPath, ['push'], NETWORK_TIMEOUT_MS, gitAuth)
       return
     case 'pull':
       // No local commits = fast-forward; diverged = replay unpushed local commits on top of
       // the remote. Autostash protects uncommitted changes.
       await assertNoOperation(repoPath)
       try {
-        await execGit(repoPath, ['pull', '--rebase', '--autostash'], NETWORK_TIMEOUT_MS)
+        await execGit(repoPath, ['pull', '--rebase', '--autostash'], NETWORK_TIMEOUT_MS, gitAuth)
       } catch (err) {
         // Conflict: abort the rebase this pull started (none existed before, see the guard above).
         if ((await detectOperation(repoPath)) === 'rebase') {
@@ -728,7 +730,7 @@ export async function runGitAction(
       await assertNoConflicts(repoPath, 'Pull')
       return
     case 'publish':
-      await execGit(repoPath, ['push', '-u', remote, 'HEAD'], NETWORK_TIMEOUT_MS)
+      await execGit(repoPath, ['push', '-u', remote, 'HEAD'], NETWORK_TIMEOUT_MS, gitAuth)
       return
     case 'update-default': {
       // Merge rather than rebase: the branch may already be published and we never force-push.
