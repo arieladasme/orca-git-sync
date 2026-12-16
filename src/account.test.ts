@@ -1,6 +1,16 @@
 // Unit tests for remote parsing, gh account listing and the credential helper text (no gh needed).
 import { assert, test } from 'orca/testing'
-import { buildCredentialHelper, credentialArgs, isSafeLogin, parseGhAccounts, parseGitHubRemote } from './account'
+import {
+  buildCredentialHelper,
+  credentialArgs,
+  forgetAccount,
+  isSafeLogin,
+  parseGhAccounts,
+  parseGitHubRemote,
+  pinnedAccount,
+  repoAccount,
+  setPinnedAccounts
+} from './account'
 
 test('parseGitHubRemote reads https and ssh github.com remotes only', () => {
   assert.equal(parseGitHubRemote('https://github.com/acme/hdr.git\n'), 'acme/hdr')
@@ -38,4 +48,23 @@ test('credentialArgs resets helpers and adds the login helper as git -c flags', 
   assert.equal(args[0], '-c')
   assert.equal(args[1], 'credential.https://github.com.helper=')
   assert.ok(args[3].includes('--user acme-dev)'))
+})
+
+test('panel pin is used before git config and forgetAccount resolves it again', async () => {
+  // A path that is not a repo: only the panel pin can answer, git is never asked.
+  const path = '/nonexistent/orca-sync-pin-test'
+  setPinnedAccounts({ [path]: 'acme-dev' })
+  assert.equal(pinnedAccount(path), 'acme-dev')
+  assert.equal(await repoAccount(path, 'origin'), 'acme-dev')
+
+  setPinnedAccounts({ [path]: 'acme-bot' })
+  assert.equal(await repoAccount(path, 'origin'), 'acme-dev', 'cached until forgotten')
+  forgetAccount(path)
+  assert.equal(await repoAccount(path, 'origin'), 'acme-bot')
+
+  setPinnedAccounts({ [path]: '$(evil)' })
+  forgetAccount(path)
+  assert.notEqual(await repoAccount(path, 'origin'), '$(evil)')
+  setPinnedAccounts({})
+  forgetAccount(path)
 })

@@ -109,7 +109,27 @@ async function detectAccount(slug: string): Promise<string | null> {
   return reader
 }
 
+// Accounts chosen in the panel, by repo path (kept in the plugin's own storage, never in the repo).
+let panelPins: Record<string, string> = {}
+
+/** Replaces the panel's per-repo pins (loaded by the worker from its storage). */
+export function setPinnedAccounts(pins: Record<string, string>): void {
+  panelPins = pins
+}
+
+/** Login pinned from the panel for this repo, or null (auto). */
+export function pinnedAccount(repoPath: string): string | null {
+  return panelPins[repoPath] ?? null
+}
+
+/** Drops the cached account so the next call resolves it again. */
+export function forgetAccount(repoPath: string): void {
+  cache.delete(repoPath)
+}
+
 async function resolve(repoPath: string, remoteName: string | null): Promise<string | null> {
+  const panelPin = panelPins[repoPath]
+  if (isSafeLogin(panelPin)) return panelPin
   // Read-only: `git config orca-sync.account <login>` is the user's manual pin.
   const pinned = (await execGit(repoPath, ['config', '--get', ACCOUNT_CONFIG_KEY], 5_000).catch(() => '')).trim()
   if (isSafeLogin(pinned)) return pinned
@@ -123,7 +143,7 @@ type CacheEntry = { login: Promise<string | null>; value: string | null; expires
 const cache = new Map<string, CacheEntry>()
 
 /**
- * GitHub account for this repo: the manual pin (`git config orca-sync.account`), else, when gh holds
+ * GitHub account for this repo: the panel's pin, else `git config orca-sync.account`, else, when gh holds
  * several accounts, the first with access (kept in memory only). null = use git's and gh's defaults.
  */
 export function repoAccount(repoPath: string, remoteName: string | null): Promise<string | null> {

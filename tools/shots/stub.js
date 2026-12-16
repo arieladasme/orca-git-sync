@@ -26,7 +26,7 @@
     dirtyCount: 0, dirtyFiles: [], detached: false, action: 'fetch', busyAction: null,
     lastFetchedAt: now - 3 * min, lastCheckedAt: now, lastError: null, pendingCommits: [],
     conflictedFiles: [], operation: null, autostash: null, defaultRef: 'origin/main', behindDefault: 0,
-    aheadOfDefault: 0, github: null, githubAccount: null, ...o
+    aheadOfDefault: 0, github: null, githubAccount: null, githubAccountPin: null, ...o
   })
   const commits = [
     { hash: '7c4e91a', subject: 'fix(webhooks): ignore cancelled orders on retry', author: 'octo-dev', timestampMs: now - 4 * min },

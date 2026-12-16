@@ -129,7 +129,8 @@ test('buildStatusBarView reflects text, icon and tone per state', () => {
     behindDefault: 0,
     aheadOfDefault: 0,
     github: null,
-    githubAccount: null
+    githubAccount: null,
+    githubAccountPin: null
   }
 
   const pushView = buildStatusBarView(base)

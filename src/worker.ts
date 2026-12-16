@@ -12,7 +12,17 @@ import {
   runGitAction,
   sanitizeGitError
 } from './git'
-import { credentialArgs, ghLogins, knownAccount, repoAccount, tokenFor } from './account'
+import {
+  credentialArgs,
+  forgetAccount,
+  ghLogins,
+  isSafeLogin,
+  knownAccount,
+  pinnedAccount,
+  repoAccount,
+  setPinnedAccounts,
+  tokenFor
+} from './account'
 import { headBranchFromUpstream, isGhAvailable, lookupPullRequest } from './github'
 import { actionDoneMessage, resolveLang, STRINGS, type Lang } from './i18n'
 import type {
@@ -24,6 +34,8 @@ import type {
 
 const STATUS_BAR_ID = 'git-sync-status'
 const STORAGE_LAST_FETCHED = 'lastFetchedByPath'
+// GitHub account chosen in the panel, by repo path.
+const STORAGE_ACCOUNTS = 'githubAccountByPath'
 const LOCAL_POLL_MS = 15_000
 const AGENT_DONE_DEBOUNCE_MS = 400
 // Actions that change history worth a desktop notification; quick local fixes show panel feedback only.
@@ -99,6 +111,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       await orca.storage.set(STORAGE_LAST_FETCHED, lastFetchedByPath)
     } catch (err) {
       orca.log(`No se pudo guardar historial de fetch: ${sanitizeGitError(err)}`)
+    }
+  }
+
+  async function loadPinnedAccounts(): Promise<void> {
+    try {
+      const stored = await orca.storage.get(STORAGE_ACCOUNTS)
+      const clean: Record<string, string> = {}
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        for (const [key, val] of Object.entries(stored)) {
+          if (isSafeLogin(val)) clean[key] = val
+        }
+      }
+      setPinnedAccounts(clean)
+    } catch (err) {
+      orca.log(`Could not read pinned accounts: ${sanitizeGitError(err)}`)
     }
   }
 
@@ -192,6 +219,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         behindDefault: 0,
         aheadOfDefault: 0,
         githubAccount: null,
+        githubAccountPin: null,
         github: null
       }
     }
@@ -226,6 +254,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       behindDefault: inspected.behindDefault,
       aheadOfDefault: inspected.aheadOfDefault,
       githubAccount: knownAccount(ws.path),
+      githubAccountPin: pinnedAccount(ws.path),
       github:
         pullRequestsEnabled && inspected.branch
           ? (prCache.get(prKey(ws.path, inspected.branch))?.github ?? null)
@@ -573,6 +602,28 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }
       return snapshot()
     }),
+    orca.panels.handle('sync.setAccount', async ({ workspaceId, login }) => {
+      const current = states.get(workspaceId)
+      if (!current || !current.supported || !current.isGitRepo) {
+        throw new Error('Workspace unavailable.')
+      }
+      // '' = automatic; anything else must be an account signed in to gh.
+      if (login !== '' && !(await ghLogins()).includes(login)) {
+        throw new Error('Unknown GitHub account.')
+      }
+      const stored = await orca.storage.get(STORAGE_ACCOUNTS)
+      const pins: Record<string, string> =
+        stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...(stored as Record<string, string>) } : {}
+      if (login) pins[current.path] = login
+      else delete pins[current.path]
+      await orca.storage.set(STORAGE_ACCOUNTS, pins)
+      await loadPinnedAccounts()
+      forgetAccount(current.path)
+      await repoAccount(current.path, current.remoteName)
+      await refreshAll(workspaceId)
+      void refreshPullRequest(workspaceId, true)
+      return snapshot()
+    }),
     orca.panels.handle('sync.getCommitDetail', async ({ workspaceId, hash }) => {
       let current = states.get(workspaceId)
       if (!current) {
@@ -641,6 +692,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   )
 
   await loadPersistedFetches()
+  await loadPinnedAccounts()
   void ghLogins().then((l) => {
     githubLogins = l
     broadcast()

@@ -215,6 +215,27 @@ button:disabled {
   white-space: nowrap;
 }
 
+.account-select {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.account-select option {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.account-select:hover,
+.account-select:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
 .dirty-note {
   font-size: 11px;
   color: var(--warn);

@@ -239,6 +239,34 @@ async function runWorkspaceAction(workspaceId, action, target) {
   render()
 }
 
+/** Native select to pin the repo's GitHub account; '' = automatic (the detected one). */
+function renderAccountPicker(ws, s) {
+  const select = el('select', 'account-note account-select')
+  select.title = s.accountTooltip
+  select.setAttribute('aria-label', s.accountTooltip)
+  const auto = el('option', '', ws.githubAccount && !ws.githubAccountPin ? s.accountAuto(`@${ws.githubAccount}`) : s.accountAuto(''))
+  auto.value = ''
+  select.appendChild(auto)
+  for (const login of logins()) {
+    const option = el('option', '', `@${login}`)
+    option.value = login
+    select.appendChild(option)
+  }
+  select.value = ws.githubAccountPin || ''
+  select.addEventListener('change', () => setAccount(ws.workspaceId, select.value))
+  return select
+}
+
+async function setAccount(workspaceId, login) {
+  const { s } = t()
+  try {
+    state.snapshot = await window.orca.plugin.request('sync.setAccount', { workspaceId, login }, { timeoutMs: 65_000 })
+  } catch (err) {
+    setTransientFeedback(workspaceId, false, err instanceof Error ? err.message : s.actionError)
+  }
+  render()
+}
+
 async function clearWorkspaceError(workspaceId) {
   state.snapshot = await window.orca.plugin.request('sync.clearError', { workspaceId })
   if (state.feedback && state.feedback.workspaceId === workspaceId) {
@@ -658,7 +686,9 @@ function renderActiveSection(ws, lang, s) {
     })
     metaInline.appendChild(dirty)
   }
-  if (ws.githubAccount) {
+  if (logins().length >= 2) {
+    metaInline.appendChild(renderAccountPicker(ws, s))
+  } else if (ws.githubAccount) {
     const account = el('span', 'account-note', `· @${ws.githubAccount}`)
     account.title = s.accountTooltip
     metaInline.appendChild(account)

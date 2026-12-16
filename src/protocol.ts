@@ -139,8 +139,10 @@ export type WorkspaceSyncState = {
    * `{ pr: null }` = GitHub repo with no PR for this branch yet (offer to create one).
    */
   github: { pr: PullRequestInfo | null } | null
-  /** GitHub account this repo syncs with (`git config orca-sync.account`); null = gh's active one. */
+  /** GitHub account this repo syncs with (panel pin, `git config orca-sync.account` or detected); null = gh's active one. */
   githubAccount: string | null
+  /** Account pinned from the panel (plugin storage, not the repo); null = automatic. */
+  githubAccountPin: string | null
 }
 
 export type SyncSnapshot = {
@@ -175,6 +177,8 @@ declare module 'orca' {
     'sync.runAction': { input: RunActionInput; output: RunActionOutput }
     /** Clears a workspace's last error message. */
     'sync.clearError': { input: { workspaceId: string }; output: SyncSnapshot }
+    /** Pins the repo's GitHub account in the plugin's storage; '' goes back to automatic. */
+    'sync.setAccount': { input: { workspaceId: string; login: string }; output: SyncSnapshot }
     /** Returns a commit's full message, changed files and the first file's diff. */
     'sync.getCommitDetail': { input: { workspaceId: string; hash: string }; output: CommitDetail }
     /** Returns the diff of a single file within a commit. */
