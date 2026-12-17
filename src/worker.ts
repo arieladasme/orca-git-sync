@@ -75,6 +75,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const prForceQueued = new Set<string>()
   let lastPrError: string | null = null
   let githubLogins: string[] = []
+  // First scan of every workspace; runs after activation so the worker is ready in time.
+  let initialScan: Promise<SyncSnapshot> | null = null
   let pullRequestsEnabled = true
 
   let activeWorkspaceId: string | null = null
@@ -585,7 +587,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         }
       }
       if (states.size === 0) {
-        return refreshAll()
+        return initialScan ? initialScan.then(() => snapshot()) : refreshAll()
       }
       return snapshot()
     }),
@@ -698,7 +700,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     broadcast()
   })
   await configureAutoFetch()
-  await refreshAll()
+  // Not awaited: with many worktrees the scan outlasts Orca's 10 s ready deadline on a cold start.
+  initialScan = refreshAll().catch((err) => {
+    orca.log(`Initial scan failed: ${sanitizeGitError(err)}`)
+    return snapshot()
+  })
 
   localPollTimer = setInterval(() => {
     if (!disposed && activeWorkspaceId && !busyByWorkspace.has(activeWorkspaceId)) {
