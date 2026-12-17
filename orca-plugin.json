@@ -15,12 +15,12 @@
   "icon": "images/icon.png",
   "cover": {
     "path": "images/cover.png",
-    "alt": "Origin Sync in Orca: status bar push button and sidebar with the active repo, its GitHub account, PR and pending commits, plus repos sorted by urgency."
+    "alt": "Origin Sync sidebar in Orca: the active repo with its GitHub account, PR and pending commits, plus the other repos sorted by urgency."
   },
   "screenshots": [
     {
       "path": "images/screenshot-panel.png",
-      "alt": "Origin Sync sidebar in dark, light and Japanese: repos sorted by urgency and grouped by project, and a diverged branch explained with its uncommitted files.",
+      "alt": "Origin Sync sidebar in dark and light themes and in Japanese: repos sorted by urgency, and a diverged branch explained with its uncommitted files.",
       "caption": "Repos sorted by urgency, diverged branches explained, dark, light and localized"
     },
     {
